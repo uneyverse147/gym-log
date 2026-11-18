@@ -444,6 +444,27 @@ button.rot-chip:active { transform: scale(0.98); }
 .wk-dots i.on { background: linear-gradient(90deg, #22C285, var(--accent)); box-shadow: 0 0 10px -2px var(--accent-glow); }
 .wk-dots i.extra.on { background: #7BF5C4; }
 .wk-sub { margin-top: 8px; font-size: 12px; color: var(--muted); }
+.gym-box { margin-top: 12px; padding: 12px 14px; border-radius: 14px; border: 1px solid var(--line); background: rgba(255,255,255,0.02); display: flex; flex-direction: column; gap: 10px; }
+.gym-box.live { border-color: rgba(46,229,157,0.4); background: rgba(46,229,157,0.05); }
+.gym-live { display: flex; align-items: center; gap: 10px; font-size: 14px; }
+.gym-live b { color: var(--accent-2); font-family: var(--font-display); font-size: 17px; }
+.gym-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 10px var(--accent); animation: gympulse 1.6s ease-in-out infinite; }
+@keyframes gympulse { 50% { opacity: 0.35; } }
+.gym-times { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; }
+.gym-times label { display: flex; flex-direction: column; gap: 4px; font-size: 11.5px; color: var(--muted); }
+.gym-times input { width: 112px; padding: 8px 10px; }
+.gym-dur { margin-left: auto; font-family: var(--font-display); font-size: 17px; font-weight: 600; color: var(--accent-2); padding-bottom: 8px; }
+.gym-dur.warn { color: #EFA661; font-size: 13px; }
+.gym-end { width: 100%; justify-content: center; }
+.gym-startbtn { align-self: flex-start; }
+.cal-edit { padding: 12px 14px; border-radius: 14px; border: 1px solid var(--line-strong); background: rgba(255,255,255,0.025); display: flex; flex-direction: column; gap: 10px; }
+.cal-edit .gym-box { margin-top: 0; }
+.cal-edit-h { display: flex; align-items: center; justify-content: space-between; color: var(--fg); }
+.cal-edit-h .x { font-size: 22px; }
+.cal-types { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.cal-type { font: inherit; font-size: 13px; font-weight: 600; padding: 9px 6px; border-radius: 12px; border: 1px solid var(--line-strong); background: transparent; color: var(--muted); cursor: pointer; }
+.cal-type.on { color: var(--gc); border-color: var(--gc); background: color-mix(in srgb, var(--gc) 12%, transparent); }
+.cal-day[data-cal]:not(.has) { cursor: pointer; }
 .cal-nav { display: flex; align-items: center; gap: 8px; }
 .cal-nav b { font-size: 14px; font-weight: 600; min-width: 112px; text-align: center; }
 .cal-nav .btn-sm { padding: 4px 12px; font-size: 16px; line-height: 1.2; }
@@ -663,7 +684,7 @@ body.chart-open { padding-bottom: 32px; }
           <button type="button" class="menu-item" id="m-export">Backup herunterladen</button>
           <button type="button" class="menu-item" id="m-backups">Automatische Backups</button>
           <button type="button" class="menu-item danger" id="m-logout">Abmelden</button>
-          <div class="menu-ver">Version 29 · 13.11.2026</div>
+          <div class="menu-ver">Version 30 · 18.11.2026</div>
         </div>
       </details>
       <input type="file" id="import-file" accept="application/json,.json" hidden>
@@ -919,7 +940,7 @@ body.chart-open { padding-bottom: 32px; }
 (function () {
   "use strict";
   var DAY = 86400000;
-  var state = { exercises: [], lifts: [], bw: [], milestones: [], photos: [], phase: null, rot: [], phasesDone: [], settings: {}, backups: [] };
+  var state = { exercises: [], lifts: [], bw: [], milestones: [], photos: [], phase: null, rot: [], phasesDone: [], settings: {}, backups: [], gym: {} };
   function lsGet(k) { try { var v = localStorage.getItem(k); return v ? JSON.parse(v) : null; } catch (e) { return null; } }
   function lsSet(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
   var ui = { open: null, editingPhase: false, exDetails: {}, groupOpen: lsGet("gymlog.groups") || {}, msOpen: lsGet("gymlog.msOpen") !== false, timerVisible: true };
@@ -1308,18 +1329,61 @@ body.chart-open { padding-bottom: 32px; }
   }
   // Step 1: what are you training (Push / Pull / Beine) on the chosen day.
   // Step 2 (Push / Pull): which start, from the fair rotation. Any entry can be moved to another day.
+  // ---------- gym time: one visit per day with start and end (HH:MM) ----------
+  function nowHM() { var d = new Date(); return pad2(d.getHours()) + ":" + pad2(d.getMinutes()); }
+  function hmMin(t) { if (!t) return null; var p = t.split(":"); return +p[0] * 60 + +p[1]; }
+  function gymMinutes(v) {
+    if (!v || !v.start) return null;
+    var a = hmMin(v.start), b = v.end ? hmMin(v.end) : (v.date === todayISO() ? hmMin(nowHM()) : null);
+    if (b == null) return null;
+    var m = b - a;
+    if (m < 0) { if (a >= 18 * 60 && b <= 6 * 60) m += 24 * 60; else return null; }  // only a real late-night session wraps past midnight
+    return m;
+  }
+  function fmtDur(m) { if (m == null) return ""; var h = Math.floor(m / 60), r = m % 60; return h ? h + " h " + (r ? r + " min" : "") : r + " min"; }
+  function saveGym(date, patch, msg) {
+    var cur = state.gym[date] || { date: date };
+    var data = Object.assign({}, cur, patch, { date: date, updatedAt: Date.now() });
+    write(function () { return backend.put("phase", "gym:" + date, data); }, msg || "Gym-Zeit gespeichert");
+  }
+  function startGymIfToday(date) {
+    if (date !== todayISO() || state.gym[date] || !backend) return;
+    backend.put("phase", "gym:" + date, { date: date, start: nowHM(), updatedAt: Date.now() });
+  }
+  function gymEditor(date) {
+    var v = state.gym[date], running = v && v.start && !v.end && date === todayISO(), m = gymMinutes(v);
+    var html = '<div class="gym-box' + (running ? " live" : "") + '">';
+    if (running) html += '<div class="gym-live"><span class="gym-dot"></span><span>Im Gym seit <b>' + fmtDur(m) + "</b></span></div>";
+    html += '<div class="gym-times"><label>Start<input type="time" data-gym-field="start" data-gym-date="' + date + '" value="' + esc((v && v.start) || "") + '"></label>' +
+      '<label>Ende<input type="time" data-gym-field="end" data-gym-date="' + date + '" value="' + esc((v && v.end) || "") + '"></label>' +
+      (m != null && !running ? '<span class="gym-dur">' + fmtDur(m) + "</span>" : v && v.start && v.end ? '<span class="gym-dur warn">Ende vor Start?</span>' : "") + "</div>";
+    if (running) html += '<button type="button" class="pill-btn red gym-end" data-gym-end="' + date + '">■ Training beenden</button>';
+    else if (date === todayISO() && !v) html += '<button type="button" class="btn-dark btn-sm gym-startbtn" data-gym-start="' + date + '">▶ Gym-Zeit starten</button>';
+    return html + "</div>";
+  }
+  document.addEventListener("click", function (e) {
+    var b = e.target.closest && e.target.closest("[data-gym-end],[data-gym-start]"); if (!b || !backend) return;
+    if (b.dataset.gymEnd) { var v = state.gym[b.dataset.gymEnd]; saveGym(b.dataset.gymEnd, { end: nowHM() }, "Training beendet · " + fmtDur(gymMinutes(Object.assign({}, v, { end: nowHM() })))); }
+    else saveGym(b.dataset.gymStart, { start: nowHM(), end: "" }, "Gym-Zeit läuft");
+  });
+  document.addEventListener("change", function (e) {
+    var t = e.target; if (!t.dataset || !t.dataset.gymField || !backend) return;
+    var p = {}; p[t.dataset.gymField] = t.value || "";
+    saveGym(t.dataset.gymDate, p, t.dataset.gymField === "start" ? "Startzeit gespeichert" : "Endzeit gespeichert");
+  });
+  setInterval(function () { var v = state.gym[todayISO()], a = document.activeElement; if (a && a.dataset && a.dataset.gymField) return; if (v && v.start && !v.end) { sig.rot = null; sig.cal = null; renderRotation(); renderCalendar(); } }, 30000);
   function rotEntry(g, d) { return state.rot.filter(function (r) { return r.group === g && r.date === d; })[0] || null; }
   function renderRotation() {
     var today = todayISO();
     if (!ui.rotDate || ui.rotDay !== today) { ui.rotDate = today; ui.rotDay = today; }
     var d = ui.rotDate;
-    if (!changed("rot", [state.rot, d, ui.rotOpen, today])) return;
+    if (!changed("rot", [state.rot, state.gym[d], d, ui.rotOpen, today])) return;
     var isToday = d === today;
     var head = '<div class="rot-when"><span>' + (isToday ? "Heute" : esc(fmtDate(d, { weekday: "long", day: "numeric", month: "long" }))) + '</span>' +
       (isToday ? "" : '<button type="button" class="link" data-rot-today>zurück zu heute</button>') + '<label class="rot-datebtn">Anderer Tag<input type="date" id="rot-date" value="' + d + '" max="' + today + '"></label>' + "</div>";
     var types = '<div class="rot-types">' + GROUPS.map(function (G) {
       var e = rotEntry(G.key, d), open = ui.rotOpen === G.key, sub;
-      if (e) sub = G.key === "legs" ? "eingetragen" : "Start<em>" + esc(rotSlotName(G.key, e.slot)) + "</em>";
+      if (e) sub = G.key === "legs" ? "eingetragen" : e.slot ? "Start<em>" + esc(rotSlotName(G.key, e.slot)) + "</em>" : "eingetragen<em>Start wählen</em>";
       else if (G.key === "legs") { var lg = state.rot.filter(function (r) { return r.group === "legs"; }).map(function (r) { return r.date; }).sort(); sub = lg.length ? "zuletzt " + agoText(lg[lg.length - 1]) : "noch nie"; }
       else { var rr = rotationFor(G.key, d); sub = "Als Nächstes<em>" + esc(rotSlotName(G.key, rr.next)) + "</em>"; }
       return '<button type="button" class="rot-type' + (e ? " done" : "") + (open ? " open" : "") + '" data-rtype="' + G.key + '" style="--gc:' + G.color + '" aria-expanded="' + open + '">' +
@@ -1340,7 +1404,8 @@ body.chart-open { padding-bottom: 32px; }
         '<button type="button" class="link danger-link" data-rot-del="' + esc(e.id) + '">Entfernen</button></div>';
       panel = '<div class="rot-panel" style="--gc:' + G.color + '">' + panel + "</div>";
     }
-    $("rot-view").innerHTML = head + types + panel + '<div class="rot-note">Tipp an, was du trainierst. Bei Push und Pull wählst du danach deinen Start. Dran ist, womit du zuletzt am seltensten angefangen hast, bei Gleichstand, was am längsten her ist.</div>';
+    var hasAny = GROUPS.some(function (G) { return rotEntry(G.key, d); }) || state.gym[d];
+    $("rot-view").innerHTML = head + types + panel + (hasAny ? gymEditor(d) : "") + '<div class="rot-note">Tipp an, was du trainierst. Bei Push und Pull wählst du danach deinen Start. Dran ist, womit du zuletzt am seltensten angefangen hast, bei Gleichstand, was am längsten her ist.</div>';
   }
   function saveRot(g, slot, date, msg) {
     write(function () { return backend.put("phase", "rot:" + g + ":" + date, { group: g, slot: slot, date: date, createdAt: Date.now() }); }, msg);
@@ -1352,7 +1417,7 @@ body.chart-open { padding-bottom: 32px; }
     var t = e.target.closest("[data-rtype]");
     if (t) {
       var g = t.dataset.rtype;
-      if (g === "legs" && !rotEntry("legs", d)) { ui.rotOpen = "legs"; saveRot("legs", "legday", d, "Beine " + when + " eingetragen"); return; }
+      if (g === "legs" && !rotEntry("legs", d)) { ui.rotOpen = "legs"; startGymIfToday(d); saveRot("legs", "legday", d, "Beine " + when + " eingetragen"); return; }
       ui.rotOpen = ui.rotOpen === g ? null : g; renderRotation(); return;
     }
     var del = e.target.closest("[data-rot-del]");
@@ -1360,6 +1425,7 @@ body.chart-open { padding-bottom: 32px; }
     var b = e.target.closest("[data-rot]"); if (!b) return;
     var parts = b.dataset.rot.split("|"), gg = parts[0], slot = parts[1], cur = rotEntry(gg, d);
     if (cur && cur.slot === slot) { write(function () { return backend.remove("phase", cur.id); }, groupName(gg) + " " + when + " zurückgenommen"); return; }
+    startGymIfToday(d);
     saveRot(gg, slot, d, groupName(gg) + " " + when + " · Start " + rotSlotName(gg, slot));
   });
   $("rot-view").addEventListener("change", function (e) {
@@ -1373,7 +1439,7 @@ body.chart-open { padding-bottom: 32px; }
       write(function () { return backend.remove("phase", old.id).then(function () { return backend.put("phase", nid, data); }); }, groupName(old.group) + " verschoben auf " + fmtNum(nd));
     }
   });
-  function rotSlotName(g, k) { if (g === "legs") return "Legday"; var x = (ROTATION[g] || []).filter(function (sl) { return sl.key === k; })[0]; return x ? x.name : k; }
+  function rotSlotName(g, k) { if (g === "legs") return "Legday"; if (!k) return "–"; var x = (ROTATION[g] || []).filter(function (sl) { return sl.key === k; })[0]; return x ? x.name : k; }
   function renderRotHistory() {
     if (!changed("roth", [state.rot])) return;
     var list = state.rot.slice().sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : a.group < b.group ? 1 : -1; });
@@ -1410,7 +1476,7 @@ body.chart-open { padding-bottom: 32px; }
   function renderCalendar() {
     var today = todayISO();
     if (!ui.calMonth) ui.calMonth = monthKey(today);
-    if (!changed("cal", [state.rot, ui.calMonth, ui.calSel, today])) return;
+    if (!changed("cal", [state.rot, state.gym, ui.calMonth, ui.calSel, today])) return;
     var y = +ui.calMonth.slice(0, 4), mo = +ui.calMonth.slice(5, 7), first = new Date(y, mo - 1, 1), days = new Date(y, mo, 0).getDate();
     $("cal-month").textContent = first.toLocaleDateString("de-DE", { month: "long", year: "numeric" });
     var byDay = {};
@@ -1428,15 +1494,23 @@ body.chart-open { padding-bottom: 32px; }
       var c1 = es.length ? col[es[0].group] : "", c2 = es.length ? col[es[es.length - 1].group] : "";
       var tag = es.map(function (r) { return '<span class="tag" style="color:' + col[r.group] + '">' + groupName(r.group) + "</span>"; }).join("");
       cells.push('<button type="button" class="cal-day' + (es.length ? " has" : "") + (iso === today ? " today" : "") + (ui.calSel === iso ? " sel" : "") + '"' +
-        (es.length ? ' data-cal="' + iso + '" style="--c1:' + c1 + ";--c2:" + c2 + '"' : " disabled") + ' aria-label="' + fmtNum(iso) + (es.length ? ": " + es.map(function (r) { return groupName(r.group); }).join(", ") : "") + '">' +
+        (es.length ? ' data-cal="' + iso + '" style="--c1:' + c1 + ";--c2:" + c2 + '"' : iso <= today ? ' data-cal="' + iso + '"' : " disabled") + ' aria-label="' + fmtNum(iso) + (es.length ? ": " + es.map(function (r) { return groupName(r.group); }).join(", ") : "") + '">' +
         '<span class="n">' + d + "</span>" + tag + "</button>");
     }
     $("cal-grid").innerHTML = cells.join("");
-    var sel = ui.calSel && byDay[ui.calSel], selLine = "";
-    if (sel) selLine = '<div class="cal-sel"><b>' + esc(fmtDate(ui.calSel, { weekday: "long", day: "numeric", month: "long" })) + "</b> · " +
-      sel.map(function (r) { return groupName(r.group); }).join(" · ") + "</div>";
+    var selLine = "";
+    if (ui.calSel && ui.calSel.slice(0, 7) === ui.calMonth) {
+      var sd = ui.calSel;
+      selLine = '<div class="cal-edit"><div class="cal-edit-h"><b>' + esc(fmtDate(sd, { weekday: "long", day: "numeric", month: "long" })) + '</b><button class="x" type="button" data-cal-close aria-label="Schließen">×</button></div>' +
+        '<div class="cal-types">' + GROUPS.map(function (G) {
+          var on = !!rotEntry(G.key, sd);
+          return '<button type="button" class="cal-type' + (on ? " on" : "") + '" data-cal-type="' + G.key + '" style="--gc:' + G.color + '" aria-pressed="' + on + '">' + (on ? "✓ " : "") + G.name + "</button>";
+        }).join("") + "</div>" + gymEditor(sd) +
+        (state.gym[sd] ? '<button type="button" class="link danger-link" data-gym-del="' + sd + '">Gym-Zeit löschen</button>' : "") + "</div>";
+    }
+    var mins = 0; Object.keys(state.gym).forEach(function (k) { if (k.slice(0, 7) === ui.calMonth) { var mm = gymMinutes(state.gym[k]); if (mm) mins += mm; } });
     $("cal-foot").innerHTML = selLine + '<div class="cal-legend">' + GROUPS.map(function (G) { return '<span><i style="background:' + G.color + '"></i>' + G.name + " " + count[G.key] + "×</span>"; }).join("") +
-      "<span>" + trainDays + (trainDays === 1 ? " Trainingstag" : " Trainingstage") + "</span></div>";
+      "<span>" + trainDays + (trainDays === 1 ? " Trainingstag" : " Trainingstage") + "</span>" + (mins ? "<span>" + fmtDur(mins) + " im Gym</span>" : "") + "</div>";
   }
   function weekStart(iso) { var d = parseISO(iso), wd = (d.getDay() + 6) % 7; d.setDate(d.getDate() - wd); var o = new Date(d); o.setMinutes(o.getMinutes() - o.getTimezoneOffset()); return o.toISOString().slice(0, 10); }
   function addDays(iso, n) { var d = parseISO(iso); d.setDate(d.getDate() + n); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); }
@@ -1467,6 +1541,15 @@ body.chart-open { padding-bottom: 32px; }
   }
   $("cal-prev").addEventListener("click", function () { calShift(-1); });
   $("cal-next").addEventListener("click", function () { calShift(1); });
+  $("cal-foot").addEventListener("click", function (e) {
+    if (e.target.closest("[data-cal-close]")) { ui.calSel = null; renderCalendar(); return; }
+    var del = e.target.closest("[data-gym-del]");
+    if (del && backend) { write(function () { return backend.remove("phase", "gym:" + del.dataset.gymDel); }, "Gym-Zeit gelöscht"); return; }
+    var t = e.target.closest("[data-cal-type]"); if (!t || !backend) return;
+    var g = t.dataset.calType, d = ui.calSel, cur = rotEntry(g, d);
+    if (cur) write(function () { return backend.remove("phase", cur.id); }, groupName(g) + " am " + fmtNum(d) + " entfernt");
+    else write(function () { return backend.put("phase", "rot:" + g + ":" + d, { group: g, slot: g === "legs" ? "legday" : null, date: d, createdAt: Date.now() }); }, groupName(g) + " am " + fmtNum(d) + " eingetragen");
+  });
   $("cal-grid").addEventListener("click", function (e) {
     var b = e.target.closest("[data-cal]"); if (!b) return;
     ui.calSel = ui.calSel === b.dataset.cal ? null : b.dataset.cal; renderCalendar();
@@ -2659,6 +2742,8 @@ body.chart-open { padding-bottom: 32px; }
     // start-rotation picks live next to the phase as "rot:<group>:<date>" docs
     state.rot = Object.keys(mem.phase || {}).filter(function (k) { return k.indexOf("rot:") === 0; }).map(function (k) { return Object.assign({ id: k }, mem.phase[k]); });
     state.settings = (mem.phase && mem.phase.settings) || {};
+    state.gym = {};
+    Object.keys(mem.phase || {}).forEach(function (k) { if (k.indexOf("gym:") === 0) state.gym[k.slice(4)] = mem.phase[k]; });
     state.backups = Object.keys(mem.phase || {}).filter(function (k) { return k.indexOf("backup:") === 0; }).sort().reverse().map(function (k) { return Object.assign({ id: k }, mem.phase[k]); });
     state.phasesDone = Object.keys(mem.phase || {}).filter(function (k) { return k.indexOf("done:") === 0; }).map(function (k) { return Object.assign({ id: k }, mem.phase[k]); });
     if (userId) lsSet(CACHE, { uid: userId, mem: mem });
@@ -2792,7 +2877,7 @@ body.chart-open { padding-bottom: 32px; }
         (d[c] || []).forEach(function (x) { var data = Object.assign({}, x); delete data.id; rows.push({ user_id: userId, collection: c, id: String(x.id), data: data }); });
       });
       if (d.phase) rows.push({ user_id: userId, collection: "phase", id: "current", data: d.phase });
-      (d.rotation || []).concat(d.phasesDone || []).forEach(function (r) { if (r && /^(rot|done):/.test(r.id)) { var data = Object.assign({}, r); delete data.id; rows.push({ user_id: userId, collection: "phase", id: r.id, data: data }); } });
+      (d.rotation || []).concat(d.phasesDone || [], d.gym || []).forEach(function (r) { if (r && /^(rot|done|gym):/.test(r.id)) { var data = Object.assign({}, r); delete data.id; rows.push({ user_id: userId, collection: "phase", id: r.id, data: data }); } });
       if (d.settings && typeof d.settings === "object") rows.push({ user_id: userId, collection: "phase", id: "settings", data: d.settings });
       (d.photoDocs || []).forEach(function (ph) { if (ph && ph.id && ph.path) { var data = Object.assign({}, ph); delete data.id; rows.push({ user_id: userId, collection: "photos", id: String(ph.id), data: data }); } });
       var photos = d.photos || [], done = 0, total = rows.length + photos.length;
@@ -2824,6 +2909,7 @@ body.chart-open { padding-bottom: 32px; }
     out.rotation = state.rot.map(function (r) { return Object.assign({}, r); });
     out.phasesDone = state.phasesDone.map(function (r) { return Object.assign({}, r); });
     out.settings = state.settings;
+    out.gym = Object.keys(state.gym).map(function (k) { return Object.assign({ id: "gym:" + k }, state.gym[k]); });
     out.photoDocs = Object.keys(mem.photos || {}).map(function (id) { return Object.assign({ id: id }, mem.photos[id]); });
     return out;
   }
@@ -2875,6 +2961,7 @@ body.chart-open { padding-bottom: 32px; }
     out.rotation = state.rot.map(function (r) { return Object.assign({}, r); });
     out.phasesDone = state.phasesDone.map(function (r) { return Object.assign({}, r); });
     out.settings = state.settings;
+    out.gym = Object.keys(state.gym).map(function (k) { return Object.assign({ id: "gym:" + k }, state.gym[k]); });
     var photos = Object.keys(mem.photos || {}).map(function (id) { return Object.assign({ id: id }, mem.photos[id]); });
     toast("Backup wird erstellt …");
     var p = Promise.resolve(), list = [];
