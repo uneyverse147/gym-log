@@ -1240,17 +1240,24 @@ body.chart-open { padding-bottom: 32px; }
       (stats ? '<div class="stats two">' + stats + "</div>" : "") + "</div>";
   }
 
-  // smoothed trend: average of the last N days vs. the N days before
-  function bwTrends(s) {
-    var today = todayISO(), dir = state.phase && state.phase.type;
-    function avg(from, to) { var v = s.filter(function (e) { return e.date > from && e.date <= to; }); return v.length ? v.reduce(function (a, e) { return a + e.kg; }, 0) / v.length : null; }
-    var rows = [[7, "7 Tage"], [14, "2 Wochen"], [30, "1 Monat"]].map(function (t) {
-      var a = avg(addDays(today, -t[0]), today), b = avg(addDays(today, -2 * t[0]), addDays(today, -t[0]));
-      if (a == null || b == null) return '<div class="tr-row"><span>' + t[1] + '</span><b class="tr-na">–</b><em>zu wenig Daten</em></div>';
-      var d = Math.round((a - b) * 10) / 10, good = dir === "bulk" ? d >= 0 : dir === "cut" ? d <= 0 : Math.abs(d) <= 0.5;
-      return '<div class="tr-row"><span>' + t[1] + '</span><b class="' + (d === 0 ? "" : good ? "tr-good" : "tr-bad") + '">' + (d > 0 ? "↗ " : d < 0 ? "↘ " : "→ ") + signed(d) + "</b><em>kg im Schnitt</em></div>";
+  // plain change: latest weigh-in vs. the weigh-in from 1 week / 2 weeks / 1 month before it
+  function bwChanges() {
+    var days = bwDaily(), dir = state.phase && state.phase.type;
+    if (!days.length) return "";
+    var last = days[days.length - 1];
+    var rows = [[7, "1 Woche"], [14, "2 Wochen"], [30, "1 Monat"]].map(function (t) {
+      // the weigh-in closest to the date N days before the latest one (on a tie the earlier one)
+      var want = addDays(last.date, -t[0]), tol = Math.max(3, Math.round(t[0] / 4)), ref = null, best = Infinity;
+      days.forEach(function (p) {
+        if (p.date >= last.date) return;
+        var dist = Math.abs(daysBetween(want, p.date));
+        if (dist <= tol && (dist < best || (dist === best && p.date < ref.date))) { ref = p; best = dist; }
+      });
+      if (!ref) return '<div class="tr-row"><span>' + t[1] + '</span><b class="tr-na">–</b><em>kein Eintrag um den ' + fmtShort(want) + "</em></div>";
+      var d = Math.round((last.y - ref.y) * 10) / 10, good = dir === "bulk" ? d >= 0 : dir === "cut" ? d <= 0 : Math.abs(d) <= 0.5;
+      return '<div class="tr-row"><span>' + t[1] + '</span><b class="' + (d === 0 ? "" : good ? "tr-good" : "tr-bad") + '">' + (d > 0 ? "↗ " : d < 0 ? "↘ " : "→ ") + signed(d) + " kg</b><em>seit " + fmtShort(ref.date) + " (" + kg(ref.y) + " kg)</em></div>";
     }).join("");
-    return '<div class="tr"><div class="tr-head">Trend <span>· Durchschnitt im Vergleich zum Zeitraum davor</span></div><div class="tr-grid">' + rows + "</div></div>";
+    return '<div class="tr"><div class="tr-head">Veränderung <span>· letzter Eintrag im Vergleich zu vorher</span></div><div class="tr-grid">' + rows + "</div></div>";
   }
   function renderWeighHint() {
     var today = todayISO(), has = state.bw.some(function (e) { return e.date === today; }), h = new Date().getHours();
@@ -1276,7 +1283,7 @@ body.chart-open { padding-bottom: 32px; }
       '<div class="ring-side">' + (pill ? "<div>" + pill + "</div>" : "") +
       '<div class="sub">' + (last.date === today ? "Heute eingetragen" : "Zuletzt am " + fmtNum(last.date) + " · heute noch offen") + "</div>" +
       (function () { var t = bwTrend(), tl = t[t.length - 1], pl = planAt(today); return tl ? '<div class="bw-trendline">Trend <b>' + kg(tl.y) + " kg</b>" + (pl != null ? '<span class="' + (((state.phase && state.phase.type) === "bulk" ? tl.y >= pl : tl.y <= pl) ? "good" : "off") + '">' + (tl.y - pl >= 0 ? kg(tl.y - pl) + " kg über" : kg(pl - tl.y) + " kg unter") + " Plan</span>" : "") + "</div>" : ""; })() +
-      side + "</div></div>" + bwTrends(s);
+      side + "</div></div>" + bwChanges();
     $("bw-chart").hidden = true;
     $("bw-kg").placeholder = kg(last.kg);
     $("bw-form").querySelector("label").textContent = (s.some(function (e) { return e.date === today; }) ? "Heute korrigieren (kg)" : "Gewicht heute (kg)");
