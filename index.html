@@ -708,6 +708,133 @@ body.chart-open { padding-bottom: 32px; }
 @media (min-width: 900px) {
   .tabbar { left: 50%; right: auto; transform: translateX(-50%); bottom: 16px; width: 600px; border: 1px solid var(--line-strong); border-radius: 22px; padding-bottom: 8px; }
 }
+
+/* ===================== v36: Liquid Glass for the floating layer =====================
+   Glass only on what floats above the content (tab bar, header buttons, menu, timer pill, toasts,
+   chart controls). Cards, lists and charts stay solid: they are the content layer. */
+:root {
+  --glass-bg: rgba(40, 40, 44, 0.52);
+  --glass-bg-strong: rgba(34, 34, 38, 0.72);
+  --glass-blur: blur(24px) saturate(180%);
+  --glass-edge: rgba(255, 255, 255, 0.14);
+  --glass-shadow: inset 0 1px 0 rgba(255,255,255,0.20), inset 0 -1px 0 rgba(0,0,0,0.35), 0 12px 32px -6px rgba(0,0,0,0.55);
+  --glass-press: rgba(255, 255, 255, 0.12);
+}
+.glass, .tabbar, .menu > summary, .status, .menu-pop, .t-float, .toast, #cp-back, .cp-seg, .cp-zoom .btn-sm {
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--glass-edge);
+  box-shadow: var(--glass-shadow);
+}
+/* tab bar: a floating capsule instead of a slab glued to the screen edge */
+.tabbar {
+  left: max(12px, env(safe-area-inset-left, 0px)); right: max(12px, env(safe-area-inset-right, 0px));
+  bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+  padding: 6px; gap: 2px; border-radius: 999px;
+}
+.edge-fade { /* scroll edge: content fades out under the bar instead of being cut off */
+  position: fixed; left: 0; right: 0; bottom: 0; height: calc(110px + env(safe-area-inset-bottom, 0px)); z-index: 17; pointer-events: none;
+  background: linear-gradient(to top, rgba(7,7,8,0.9) 25%, rgba(7,7,8,0));
+}
+body.chart-open .edge-fade { display: none; }
+.tabbar button { border-radius: 999px; padding: 7px 2px 6px; gap: 3px; font-size: 10.5px; font-weight: 600; color: rgba(244,244,245,0.72); transition: background-color 0.25s ease, color 0.25s ease; }
+.tabbar svg { width: 22px; height: 22px; }
+.tabbar button[aria-current="page"] { color: var(--accent); background: var(--glass-press); }
+.tabbar button[aria-current="page"] svg { filter: none; }
+.tabbar button[aria-current="page"]::before { display: none; }
+.tabbar button:active { background: rgba(255,255,255,0.16); }
+@media (min-width: 900px) { .tabbar { left: 50%; right: auto; transform: translateX(-50%); width: 560px; bottom: 16px; padding: 6px; border-radius: 999px; } }
+body { padding-bottom: calc(104px + env(safe-area-inset-bottom, 0px)); }
+.t-float { bottom: calc(90px + env(safe-area-inset-bottom, 0px)); }
+.toast { bottom: calc(96px + env(safe-area-inset-bottom, 0px)); }
+
+/* header: big left-aligned title, compact glass controls on the right */
+header { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; column-gap: 8px; row-gap: 12px; padding-bottom: 4px; }
+.hdr-right { display: contents; }
+.brand { grid-column: 1; grid-row: 1; }
+.menu { grid-column: 3; grid-row: 1; }
+.status:not(.warn) { grid-column: 2; grid-row: 1; }
+.status.warn { grid-column: 1 / -1; grid-row: 2; justify-self: start; height: 32px; font-size: 12.5px; }
+.logo { flex: none; }
+.brand { min-width: 0; }
+.brand > div { min-width: 0; }
+h1 { font-size: 30px; letter-spacing: -0.02em; }
+.crumb { margin-top: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hdr-right { flex: none; }
+.status { color: var(--fg); padding: 0 12px; height: 36px; font-weight: 500; }
+.status:not(.warn) { width: 36px; padding: 0; justify-content: center; }  /* synced: just the dot */
+.status:not(.warn) #status-t { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.menu > summary { width: 36px; height: 36px; padding: 0; display: grid; place-items: center; font-size: 18px; letter-spacing: 1px; }
+.menu-pop { background: var(--glass-bg-strong); border-radius: 22px; padding: 8px; min-width: 230px; }
+.menu-item { border-radius: 14px; padding: 12px 14px; }
+.menu-item:hover, .menu-item:active { background: var(--glass-press); }
+
+/* timer pill + toasts float above everything */
+.t-float { padding: 6px 6px 6px 16px; }
+.t-float #t-float-stop { background: rgba(255,255,255,0.10); border: 0; box-shadow: none; }
+.t-float.done, .toast.hot { border-color: rgba(46,229,157,0.45); }
+.toast { padding: 11px 20px; font-weight: 600; }
+
+/* chart page: back button, one segmented control for the range, round zoom buttons */
+#cp-back { border-radius: 999px; }
+.cp-range { gap: 8px; flex-wrap: nowrap; }
+.cp-zoom { gap: 6px; }
+.cp-seg { display: inline-flex; gap: 2px; padding: 4px; border-radius: 999px; }
+.cp-seg .btn-sm { background: transparent; border: 0; box-shadow: none; color: rgba(244,244,245,0.75); padding: 7px 10px; white-space: nowrap; }
+.cp-seg .btn-sm[aria-pressed="true"] { background: rgba(255,255,255,0.16); color: var(--fg); box-shadow: inset 0 1px 0 rgba(255,255,255,0.14); }
+.cp-zoom .btn-sm { width: 38px; height: 38px; min-width: 0; padding: 0; border-radius: 50%; }
+
+/* content layer: solid cards, inner shapes concentric to the card corner */
+.card { border-radius: 24px; }
+.card .stat, .card .tr-row, .card .en-tile, .card .wk-check { border-radius: 16px; }
+
+
+/* v36: rings as a thin laser line, built like a neon tube: a colored beam with a hairline
+   white core running along its middle, a tight colored glow outside, and an ease-in-out sweep. */
+.ring.gring {
+  --rc: #2EE59D; --rg: rgba(46,229,157,0.85); --dur: 4.2s;
+  --ease: cubic-bezier(0.65, 0, 0.35, 1);
+  border: 0; animation: none; isolation: isolate;
+  background: radial-gradient(circle at 50% 32%, #1C1C20, #111113 72%);
+  box-shadow: 0 18px 40px -18px rgba(0,0,0,0.9), inset 0 0 0 1px rgba(255,255,255,0.06);
+}
+.ring.gring::before, .ring.gring::after, .ring-beam {
+  content: ""; position: absolute; border-radius: 50%; pointer-events: none;
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
+          mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  animation: glspin var(--dur) var(--ease) infinite;
+}
+.ring.gring::after { /* glow outside: the color, softly blurred */
+  inset: -2px; padding: 5px; z-index: 0; filter: blur(4px); opacity: 0.85;
+  background: conic-gradient(from var(--gl), transparent 0deg, transparent 290deg, var(--rg) 350deg, var(--rg) 359deg, transparent 360deg);
+}
+.ring-beam { /* the colored beam, 2px wide, fading into a tail */
+  inset: 0; padding: 2px; z-index: 1;
+  background: conic-gradient(from var(--gl), transparent 0deg, transparent 280deg, color-mix(in srgb, var(--rc) 15%, transparent) 300deg, var(--rc) 345deg, var(--rc) 359.5deg, transparent 360deg);
+}
+.ring.gring::before { /* hairline white core in the middle of the beam, no bright tip */
+  inset: 0.5px; padding: 1px; z-index: 2;
+  background: conic-gradient(from var(--gl), transparent 0deg, transparent 315deg, rgba(255,255,255,0.9) 348deg, rgba(255,255,255,0.9) 358deg, transparent 359.5deg);
+}
+.ring.gring .ring-center { z-index: 3; }
+.ring.gring.orange { --rc: #5CF0B5; --rg: rgba(92,240,181,0.95); --dur: 2.6s; }
+.ring.gring.mono { --rc: rgba(255,255,255,0.45); --rg: rgba(255,255,255,0.35); --dur: 5s; }
+.ring.gring.mono::before { opacity: 0.8; }
+@media (prefers-reduced-motion: reduce) { .ring.gring::before, .ring.gring::after, .ring-beam { animation: none; } }
+/* primary buttons get the same thinner line and calm sweep as the rings */
+.btn-primary, .pill-btn.good { border-width: 1px; animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); animation-duration: 4.2s; box-shadow: 0 0 18px -10px var(--accent-glow); }
+
+/* system settings: less transparency → frosted, more contrast → clear edges */
+@media (prefers-reduced-transparency: reduce) {
+  .glass, .tabbar, .menu > summary, .status, .menu-pop, .t-float, .toast, #cp-back, .cp-seg, .cp-zoom .btn-sm { background: #1E1E22; -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
+@media (prefers-contrast: more) {
+  .glass, .tabbar, .menu > summary, .status, .menu-pop, .t-float, .toast, #cp-back, .cp-seg, .cp-zoom .btn-sm { border-color: rgba(255,255,255,0.45); background: #1A1A1D; }
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .glass, .tabbar, .menu > summary, .status, .menu-pop, .t-float, .toast, #cp-back, .cp-seg, .cp-zoom .btn-sm { background: var(--glass-bg-strong); }
+}
+@media (prefers-reduced-motion: reduce) { .tabbar button { transition: none; } }
 </style>
 </head>
 <body data-tab="home">
@@ -962,6 +1089,7 @@ body.chart-open { padding-bottom: 32px; }
     <button class="link" id="lb-del" type="button">Löschen</button>
   </div>
 </div>
+<div class="edge-fade" aria-hidden="true"></div>
 <nav class="tabbar" id="tabbar" aria-label="Bereiche">
   <button type="button" data-tab-btn="home" aria-label="Home"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 10.5 12 3.5l8.5 7"/><path d="M5.5 9v11h13V9"/><path d="M10 20v-5.5h4V20"/></svg><span>Home</span></button>
   <button type="button" data-tab-btn="training" aria-label="Training"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 9.5v5M5.5 7v10M18.5 7v10M21.5 9.5v5M5.5 12h13"/></svg><span>Training</span></button>
@@ -1020,7 +1148,7 @@ body.chart-open { padding-bottom: 32px; }
   function stat(b, label, cls) { return '<div class="stat"><b class="' + (cls || "") + '">' + b + "</b><span>" + label + "</span></div>"; }
   // Round widget: dark disc with a glowing edge that travels around it (same style as the Start button). tone: mono | green | orange
   function ring(frac, inner, label, tone) {
-    return '<div class="ring gring ' + (tone || "mono") + '" role="img" aria-label="' + esc(label) + '"><div class="ring-center">' + inner + "</div></div>";
+    return '<div class="ring gring ' + (tone || "mono") + '" role="img" aria-label="' + esc(label) + '"><i class="ring-beam" aria-hidden="true"></i><div class="ring-center">' + inner + "</div></div>";
   }
   function fmtShort(s) { return parseISO(s).toLocaleDateString("de-DE", { day: "numeric", month: "short" }); }
   function kg(n, d) { return (Math.round(n * 10) / 10).toLocaleString("de-DE", { minimumFractionDigits: d == null ? 1 : d, maximumFractionDigits: 1 }); }
@@ -2312,7 +2440,7 @@ body.chart-open { padding-bottom: 32px; }
     var key = ui.page === "bw" ? "bw" : "ex", rk = ui.cpRange[key] || (key === "bw" ? "1m" : "3m");
     if (ui.cpViewPage !== ui.page) { ui.cpView = null; ui.cpViewPage = ui.page; }
     if (!changed("cp", [ui.page, rk, ui.cpView, ui.cpYFix, state.bw, state.lifts, state.exercises, state.milestones, state.phase, window.innerWidth, window.innerHeight])) return;
-    $("cp-range").innerHTML = RANGES.map(function (r) { return '<button type="button" class="btn-dark btn-sm" data-range="' + r[0] + '" aria-pressed="' + (!ui.cpView && r[0] === rk) + '">' + r[1] + "</button>"; }).join("") +
+    $("cp-range").innerHTML = '<span class="cp-seg">' + RANGES.map(function (r) { return '<button type="button" class="btn-dark btn-sm" data-range="' + r[0] + '" aria-pressed="' + (!ui.cpView && r[0] === rk) + '">' + r[1] + "</button>"; }).join("") + "</span>" +
       '<span class="cp-zoom"><button type="button" class="btn-dark btn-sm" data-zoom="out" aria-label="Herauszoomen">−</button><button type="button" class="btn-dark btn-sm" data-zoom="in" aria-label="Hineinzoomen">+</button></span>';
     var W = $("chart-page").clientWidth - 42, H = Math.round(Math.max(320, Math.min(window.innerHeight * 0.62, 620)));
     var today = todayISO(), span = RANGES.filter(function (r) { return r[0] === rk; })[0][2];
