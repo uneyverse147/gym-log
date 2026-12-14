@@ -447,7 +447,9 @@ button.rot-chip:active { transform: scale(0.98); }
 .cp-range { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
 .cp-zoom { margin-left: auto; display: flex; gap: 6px; }
 .cp-zoom .btn-sm { min-width: 40px; justify-content: center; font-size: 17px; }
-#cp-chart .chart-wrap svg { touch-action: pan-y; }
+#cp-chart .chart-wrap svg { touch-action: none; }
+.cp-note { margin: -4px 0 0; font-size: 12.5px; line-height: 1.5; color: var(--muted); max-width: 640px; }
+.cp-note b { color: var(--fg); font-weight: 600; }
 .cp-range .btn-sm[aria-pressed="true"] { color: var(--accent-2); border-color: rgba(46,229,157,0.5); box-shadow: 0 0 14px -6px var(--accent-glow); }
 .lg-pt { width: 7px; height: 7px; border-radius: 50%; background: rgba(241,242,241,0.75); display: inline-block; }
 .lg-plan { width: 18px; height: 0; border-top: 2px dashed #6FA2FF; display: inline-block; }
@@ -924,6 +926,7 @@ body.chart-open { padding-bottom: 32px; }
   <div class="cp-range" id="cp-range" role="group" aria-label="Zeitraum"></div>
   <section class="card" id="cp-chart" aria-label="Verlaufsgraph"></section>
   <div class="legend" id="cp-legend"></div>
+  <p class="cp-note" id="cp-note" hidden></p>
 </div>
 <div class="login" id="login" hidden>
   <form class="card login-card" id="login-form">
@@ -1028,6 +1031,27 @@ body.chart-open { padding-bottom: 32px; }
   var FONT = 'font-family="Inter, system-ui, sans-serif"';
   function niceStep(range, n) { var raw = range / n, mag = Math.pow(10, Math.floor(Math.log10(raw))), f = raw / mag; return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * mag; }
 
+  // date ticks on real day / week / month boundaries (at most maxN), so labels stay put while you pan
+  function dateTicks(x0, x1, maxN) {
+    var steps = [[1, "d"], [2, "d"], [3, "d"], [4, "d"], [7, "d"], [14, "d"], [1, "m"], [2, "m"], [3, "m"], [6, "m"], [12, "m"], [24, "m"], [60, "m"]];
+    for (var k = 0; k < steps.length; k++) {
+      var n = steps[k][0], unit = steps[k][1], out = [], d = new Date(x0);
+      if (unit === "d") {
+        d.setHours(0, 0, 0, 0); if (+d < x0) d.setDate(d.getDate() + 1);
+        if (n >= 7) { while (d.getDay() !== 1) d.setDate(d.getDate() + 1); } // weeks start on Monday
+        for (; +d <= x1 && out.length <= maxN; d.setDate(d.getDate() + n)) out.push({ t: +d, label: d.toLocaleDateString("de-DE", { day: "numeric", month: "short" }) });
+      } else {
+        d = new Date(d.getFullYear(), d.getMonth(), 1); if (+d < x0) d.setMonth(d.getMonth() + 1);
+        while (d.getMonth() % Math.min(n, 12)) d.setMonth(d.getMonth() + 1);
+        if (n > 12) while (d.getFullYear() % (n / 12)) d.setFullYear(d.getFullYear() + 1);
+        for (; +d <= x1 && out.length <= maxN; d.setMonth(d.getMonth() + n))
+          out.push({ t: +d, label: n >= 12 ? String(d.getFullYear()) : d.toLocaleDateString("de-DE", d.getMonth() === 0 || n >= 3 ? { month: "short", year: "2-digit" } : { month: "short" }) });
+      }
+      if (out.length <= maxN) return out;
+    }
+    return [];
+  }
+
   // Full chart: x = date, y = kg. points: [{date, y}]
   // points: [{date, y}] = the real entries. Options:
   //   range [x0, x1] (ms) to zoom, trend [{date, y}] drawn as the main line (points then become dots),
@@ -1065,6 +1089,7 @@ body.chart-open { padding-bottom: 32px; }
     var lo = Math.min.apply(null, ysForScale), hi = Math.max.apply(null, ysForScale);
     var step = niceStep(Math.max(hi - lo, 1), 4);
     var y0 = Math.floor((lo - step * 0.3) / step) * step, y1 = Math.ceil((hi + step * 0.3) / step) * step;
+    if (o.yRange) { y0 = o.yRange[0]; y1 = o.yRange[1]; step = o.yRange[2]; } // kept still while zooming
     var sx = function (x) { return padL + (x - x0) / (x1 - x0) * (W - padL - padR); };
     var sy = function (y) { return padT + (1 - (y - y0) / (y1 - y0)) * (H - padT - padB); };
     var id = "c" + uid(), s = '<svg class="chart" viewBox="0 0 ' + W + " " + H + '" role="img" aria-label="' + esc(o.label || "Verlauf") + '">';
@@ -1077,14 +1102,11 @@ body.chart-open { padding-bottom: 32px; }
       s += '<text x="' + (padL - 10) + '" y="' + (+yy + 4) + '" text-anchor="end" font-size="11" fill="var(--muted)" ' + FONT + ">" + kg(v, step % 1 ? 1 : 0) + "</text>";
     }
     s += '<text x="' + (padL - 10) + '" y="14" text-anchor="end" font-size="10" fill="var(--faint)" ' + FONT + ">kg</text>";
-    var nt = Math.max(2, Math.min(8, Math.floor((W - padL - padR) / 95) + 1)), longRange = (x1 - x0) > 200 * DAY;
-    for (var i = 0; i < nt; i++) {
-      var tx = x0 + (x1 - x0) * i / (nt - 1), td = new Date(tx), pxx = sx(tx).toFixed(1);
-      var anchor = i === 0 ? "start" : i === nt - 1 ? "end" : "middle";
-      var tl = longRange ? td.toLocaleDateString("de-DE", { month: "short", year: "2-digit" }) : td.toLocaleDateString("de-DE", { day: "numeric", month: "short" });
+    dateTicks(x0, x1, Math.max(2, Math.min(8, Math.floor((W - padL - padR) / 68)))).forEach(function (tk) {
+      var px = sx(tk.t), pxx = px.toFixed(1), anchor = px < padL + 22 ? "start" : px > W - padR - 22 ? "end" : "middle";
       s += '<line x1="' + pxx + '" x2="' + pxx + '" y1="' + padT + '" y2="' + (H - padB) + '" stroke="rgba(255,255,255,0.05)" stroke-dasharray="2 4"/>';
-      s += '<text x="' + pxx + '" y="' + (H - 9) + '" text-anchor="' + anchor + '" font-size="11" fill="var(--muted)" ' + FONT + ">" + esc(tl) + "</text>";
-    }
+      s += '<text x="' + pxx + '" y="' + (H - 9) + '" text-anchor="' + anchor + '" font-size="11" fill="var(--muted)" ' + FONT + ">" + esc(tk.label) + "</text>";
+    });
     s += '<g clip-path="url(#' + id + 'c)">';
     if (o.target != null) {
       var ty = sy(o.target).toFixed(1);
@@ -1129,13 +1151,14 @@ body.chart-open { padding-bottom: 32px; }
       return [+sx(T(p.date)).toFixed(1), +sy(p.y).toFixed(1), fmtDate(p.date, { weekday: "short", day: "2-digit", month: "2-digit", year: "numeric" }) + extra, kg(p.y) + " kg", 0];
     }).concat(plan.filter(function (m) { return inR(m.date) && m.label !== false; }).map(function (m) { return [+sx(T(m.date)).toFixed(1), +sy(m.y).toFixed(1), "Etappenziel · " + fmtNum(m.date), kg(m.y) + " kg", 1]; }));
     s += '<g class="chart-tip" style="display:none"></g>';
-    return '<div class="chart-wrap" data-x0="' + x0 + '" data-x1="' + x1 + '" data-pts="' + esc(JSON.stringify({ w: W, h: H, t: padT, b: H - padB, l: padL, r: W - padR, p: pts })) + '">' + s + "</svg></div>";
+    return '<div class="chart-wrap" data-x0="' + x0 + '" data-x1="' + x1 + '" data-y="' + [y0, y1, step].join(",") + '" data-pts="' + esc(JSON.stringify({ w: W, h: H, t: padT, b: H - padB, l: padL, r: W - padR, p: pts })) + '">' + s + "</svg></div>";
   }
   // show weight + date for the point under the finger (tap, hold, or slide along the line)
   (function () {
     var active = null;
     function info(wrap) { if (!wrap._pts) { try { wrap._pts = JSON.parse(wrap.getAttribute("data-pts")); } catch (e) { wrap._pts = null; } } return wrap._pts; }
     function show(wrap, e) {
+      if (ui.cpGesture && wrap.closest("#cp-chart")) return hide(wrap);
       var d = info(wrap), svg = wrap.querySelector("svg"), tip = wrap.querySelector(".chart-tip");
       if (!d || !svg || !tip || !d.p.length) return;
       var pt = svg.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY;
@@ -1159,10 +1182,17 @@ body.chart-open { padding-bottom: 32px; }
       var wrap = e.target.closest && e.target.closest(".chart-wrap[data-pts]");
       if (active && active !== wrap) hide(active);
       active = wrap || null;
-      if (wrap) { wrap._down = true; show(wrap, e); }
+      if (!wrap) return;
+      wrap._down = true;
+      // on the big chart wait a moment: if a second finger follows, it is a zoom, not a tap on a point
+      if (e.pointerType === "touch" && wrap.closest("#cp-chart")) {
+        wrap._wait = Date.now() + 140; var x = e.clientX, y = e.clientY, pt = e.pointerType;
+        setTimeout(function () { if (wrap._down && active === wrap) show(wrap, { clientX: x, clientY: y, pointerType: pt }); }, 140);
+      } else { wrap._wait = 0; show(wrap, e); }
     });
     document.addEventListener("pointermove", function (e) {
       if (!active) return;
+      if (active._wait && Date.now() < active._wait) return;
       if (active._down || e.pointerType === "mouse") { if (e.pointerType === "mouse" && !active.contains(e.target)) return; show(active, e); }
     });
     document.addEventListener("pointerup", function () { if (active) active._down = false; });
@@ -2252,7 +2282,7 @@ body.chart-open { padding-bottom: 32px; }
     ui.cpRange = ui.cpRange || {};
     var key = ui.page === "bw" ? "bw" : "ex", rk = ui.cpRange[key] || (key === "bw" ? "1m" : "3m");
     if (ui.cpViewPage !== ui.page) { ui.cpView = null; ui.cpViewPage = ui.page; }
-    if (!changed("cp", [ui.page, rk, ui.cpView, state.bw, state.lifts, state.exercises, state.milestones, state.phase, window.innerWidth, window.innerHeight])) return;
+    if (!changed("cp", [ui.page, rk, ui.cpView, ui.cpYFix, state.bw, state.lifts, state.exercises, state.milestones, state.phase, window.innerWidth, window.innerHeight])) return;
     $("cp-range").innerHTML = RANGES.map(function (r) { return '<button type="button" class="btn-dark btn-sm" data-range="' + r[0] + '" aria-pressed="' + (!ui.cpView && r[0] === rk) + '">' + r[1] + "</button>"; }).join("") +
       '<span class="cp-zoom"><button type="button" class="btn-dark btn-sm" data-zoom="out" aria-label="Herauszoomen">−</button><button type="button" class="btn-dark btn-sm" data-zoom="in" aria-label="Hineinzoomen">+</button></span>';
     var W = $("chart-page").clientWidth - 42, H = Math.round(Math.max(320, Math.min(window.innerHeight * 0.62, 620)));
@@ -2273,7 +2303,7 @@ body.chart-open { padding-bottom: 32px; }
         stats = stat('<span style="color:' + wColor(last.y) + '">' + kg(last.y) + "</span>", "kg zuletzt") + stat(kg(tl.y), "kg Trend") +
           (pl != null ? stat((tl.y - pl >= 0 ? "+" : "−") + kg(Math.abs(tl.y - pl)), "kg zum Plan") : stat(state.bw.length, "Einträge"));
       }
-      chart = historyChart(s, { w: W, h: H, label: "Körpergewicht nach Datum", target: target, trend: tr, plan: plan, range: rangeFor(s.map(function (p) { return p.date; }), plan.map(function (p) { return p.date; })), color: "var(--accent)" });
+      chart = historyChart(s, { w: W, h: H, yRange: ui.cpYFix, label: "Körpergewicht nach Datum", target: target, trend: tr, plan: plan, range: rangeFor(s.map(function (p) { return p.date; }), plan.map(function (p) { return p.date; })), color: "var(--accent)" });
       legend = '<span><i class="lg-line"></i>Trend</span><span><i class="lg-pt"></i>Tageswert</span>' + (plan.length ? '<span><i class="lg-plan"></i>Plan (Etappenziele)</span>' : "") + (target ? '<span><i class="lg-dash"></i>Phasenziel</span>' : "");
     } else {
       var exId = ui.page.slice(3), ex = state.exercises.filter(function (x) { return x.id === exId; })[0];
@@ -2281,30 +2311,40 @@ body.chart-open { padding-bottom: 32px; }
       if (!ex) chart = '<div class="empty">Diese Übung gibt es nicht mehr.</div>';
       else {
         var ss = sessionsFor(exId);
-        chart = historyChart(ss.map(function (x) { return { date: x.date, y: x.top }; }), { w: W, h: H, label: "Top-Gewicht nach Datum, " + ex.name, range: rangeFor(), color: "var(--accent)" });
+        chart = historyChart(ss.map(function (x) { return { date: x.date, y: x.top }; }), { w: W, h: H, yRange: ui.cpYFix, label: "Top-Gewicht nach Datum, " + ex.name, range: rangeFor(), color: "var(--accent)" });
       }
     }
     $("cp-stats").innerHTML = stats; $("cp-stats").hidden = !stats;
     $("cp-chart").innerHTML = chart;
     $("cp-legend").innerHTML = legend;
+    $("cp-note").hidden = ui.page !== "bw";
+    $("cp-note").innerHTML = '<b>Was ist der Trend?</b> Dein Gewicht schwankt von Tag zu Tag um bis zu 1–2 kg, vor allem durch Wasser, Salz, Essen und Verdauung. Die grüne Linie rechnet diese Schwankungen heraus: Jeder neue Eintrag zieht sie nur ein kleines Stück (10 %) in seine Richtung. So zeigt sie, wohin sich dein Gewicht wirklich bewegt. Die Punkte sind deine echten Tageswerte.' +
+      '<br><b>Zoomen:</b> Mit zwei Fingern auseinander- oder zusammenziehen, mit zwei Fingern seitlich schieben. Ein Finger zeigt den Wert eines Tages.';
   }
   $("cp-range").addEventListener("click", function (e) {
     var b = e.target.closest("[data-range]"); if (!b) return;
     ui.cpView = null; ui.cpRange = ui.cpRange || {}; ui.cpRange[ui.page === "bw" ? "bw" : "ex"] = b.dataset.range; renderChartPage();
   });
   // ---- zoom: pinch with two fingers (or trackpad pinch), move two fingers to pan, +/- buttons ----
+  // One finger shows the value of a day (or scrolls the page when you swipe up/down).
+  // As soon as a second finger lands, the gesture is a zoom until every finger is lifted:
+  // no points get picked, and the kg axis stays still so the line does not jump around.
   (function () {
-    var MIN = 4 * DAY, MAX = 5 * 365 * DAY, pts = {}, g = null, raf = null, pending = null;
-    function cur() { var w = $("cp-chart").querySelector(".chart-wrap"); return w ? [+w.dataset.x0, +w.dataset.x1] : null; }
+    var MIN = 4 * DAY, MAX = 5 * 365 * DAY, pts = {}, g = null, raf = null, pending = null, one = null, wheelEnd = null;
+    var host = $("cp-chart");
+    function wrap() { return host.querySelector(".chart-wrap"); }
+    function cur() { var w = wrap(); return w ? [+w.dataset.x0, +w.dataset.x1] : null; }
     function plot() { // screen x of the plot's left/right edge
-      var w = $("cp-chart").querySelector(".chart-wrap"), svg = w && w.querySelector("svg"); if (!svg) return null;
+      var w = wrap(), svg = w && w.querySelector("svg"); if (!svg) return null;
       var d = JSON.parse(w.getAttribute("data-pts")), m = svg.getScreenCTM(), pL = svg.createSVGPoint(), pR = svg.createSVGPoint();
       pL.x = d.l; pR.x = d.r; return [pL.matrixTransform(m).x, pR.matrixTransform(m).x];
     }
+    function freezeY() { if (ui.cpYFix) return; var w = wrap(); if (w && w.dataset.y) ui.cpYFix = w.dataset.y.split(",").map(Number); }
+    function releaseY() { if (!ui.cpYFix) return; ui.cpYFix = null; if (!raf) renderChartPage(); }
     function setView(a, b) {
       var sp = Math.max(MIN, Math.min(MAX, b - a)), mid = (a + b) / 2;
       pending = [mid - sp / 2, mid + sp / 2];
-      if (!raf) raf = requestAnimationFrame(function () { raf = null; ui.cpView = pending; renderChartPage(); });
+      if (!raf) raf = requestAnimationFrame(function () { raf = null; ui.cpView = pending; renderChartPage(); if (!ui.cpGesture && !wheelEnd) releaseY(); });
     }
     function zoomAt(factor, screenX) {
       var r = cur(), P = plot(); if (!r || !P) return;
@@ -2312,34 +2352,60 @@ body.chart-open { padding-bottom: 32px; }
       var sp = Math.max(MIN, Math.min(MAX, (r[1] - r[0]) * factor));
       setView(t - f * sp, t - f * sp + sp);
     }
-    var host = $("cp-chart");
+    function startPinch() {
+      var ids = Object.keys(pts), r = cur(), P = plot(); if (!r || !P || ids.length < 2) return;
+      var x1 = pts[ids[0]].x, x2 = pts[ids[1]].x, f = ((x1 + x2) / 2 - P[0]) / (P[1] - P[0]);
+      g = { ids: ids.slice(0, 2), r: r, P: P, dist: Math.max(30, Math.abs(x1 - x2)), t: r[0] + f * (r[1] - r[0]) };
+    }
     host.addEventListener("pointerdown", function (e) {
-      if (e.pointerType !== "touch") return;
-      pts[e.pointerId] = e.clientX;
-      var ids = Object.keys(pts);
-      if (ids.length === 2) {
-        var r = cur(), P = plot(); if (!r || !P) return;
-        var x1 = pts[ids[0]], x2 = pts[ids[1]], mid = (x1 + x2) / 2, f = (mid - P[0]) / (P[1] - P[0]);
-        g = { r: r, P: P, dist: Math.max(20, Math.abs(x1 - x2)), t: r[0] + f * (r[1] - r[0]) };
-      }
+      if (e.pointerType !== "touch" || !e.target.closest(".chart-wrap")) return;
+      try { host.setPointerCapture(e.pointerId); } catch (er) {} // the chart is redrawn while you move, keep getting the finger
+      pts[e.pointerId] = { x: e.clientX, y: e.clientY };
+      var n = Object.keys(pts).length;
+      if (n === 1) { one = { x: e.clientX, y: e.clientY, mode: null }; return; }
+      one = null;
+      if (n === 2) { ui.cpGesture = true; freezeY(); var w = wrap(), tip = w && w.querySelector(".chart-tip"); if (tip) tip.style.display = "none"; startPinch(); }
     });
     host.addEventListener("pointermove", function (e) {
       if (!(e.pointerId in pts)) return;
-      pts[e.pointerId] = e.clientX;
-      var ids = Object.keys(pts); if (!g || ids.length < 2) return;
+      var prev = pts[e.pointerId]; pts[e.pointerId] = { x: e.clientX, y: e.clientY };
       e.preventDefault();
-      var x1 = pts[ids[0]], x2 = pts[ids[1]], mid = (x1 + x2) / 2, dist = Math.max(20, Math.abs(x1 - x2));
+      if (one && !ui.cpGesture) { // one finger: read values, or scroll the page on a clear up/down swipe
+        var dx = e.clientX - one.x, dy = e.clientY - one.y;
+        if (!one.mode && (Math.abs(dx) > 8 || Math.abs(dy) > 8)) {
+          one.mode = Math.abs(dy) > Math.abs(dx) * 1.3 ? "scroll" : "read";
+          if (one.mode === "scroll") { ui.cpGesture = true; var w0 = wrap(), tip0 = w0 && w0.querySelector(".chart-tip"); if (tip0) tip0.style.display = "none"; }
+        }
+        return;
+      }
+      if (one && one.mode === "scroll") { window.scrollBy(0, prev.y - e.clientY); return; }
+      if (!g || g.ids.indexOf(String(e.pointerId)) < 0) return;
+      var a = pts[g.ids[0]], b = pts[g.ids[1]]; if (!a || !b) return;
+      var mid = (a.x + b.x) / 2, dist = Math.max(30, Math.abs(a.x - b.x));
       var sp = Math.max(MIN, Math.min(MAX, (g.r[1] - g.r[0]) * g.dist / dist)), f = (mid - g.P[0]) / (g.P[1] - g.P[0]);
       setView(g.t - f * sp, g.t - f * sp + sp);   // the day under your fingers stays under your fingers
     }, { passive: false });
-    function up(e) { delete pts[e.pointerId]; if (Object.keys(pts).length < 2) g = null; }
+    function up(e) {
+      if (!(e.pointerId in pts)) return;
+      delete pts[e.pointerId];
+      var n = Object.keys(pts).length;
+      if (g && g.ids.indexOf(String(e.pointerId)) >= 0) g = null;
+      if (n >= 2) startPinch();        // a third finger was down: carry on with the two that remain
+      if (n === 0) { ui.cpGesture = false; one = null; g = null; releaseY(); }
+    }
     host.addEventListener("pointerup", up); host.addEventListener("pointercancel", up);
     // trackpad pinch on the Mac arrives as ctrl+wheel; sideways swipe pans
     host.addEventListener("wheel", function (e) {
       var r = cur(); if (!r) return;
-      if (e.ctrlKey) { e.preventDefault(); zoomAt(Math.exp(e.deltaY * 0.01), e.clientX); }
-      else if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) { e.preventDefault(); var P = plot(), sh = e.deltaX / (P[1] - P[0]) * (r[1] - r[0]); setView(r[0] + sh, r[1] + sh); }
+      var zoom = e.ctrlKey, pan = !zoom && Math.abs(e.deltaX) > Math.abs(e.deltaY);
+      if (!zoom && !pan) return;
+      e.preventDefault(); freezeY();
+      clearTimeout(wheelEnd); wheelEnd = setTimeout(function () { wheelEnd = null; releaseY(); }, 250);
+      if (zoom) zoomAt(Math.exp(Math.max(-0.5, Math.min(0.5, e.deltaY * 0.01))), e.clientX);
+      else { var P = plot(), sh = e.deltaX / (P[1] - P[0]) * (r[1] - r[0]); setView(r[0] + sh, r[1] + sh); }
     }, { passive: false });
+    // Safari on the Mac also sends its own gesture events for the trackpad pinch: keep the page from zooming
+    ["gesturestart", "gesturechange"].forEach(function (n) { host.addEventListener(n, function (e) { e.preventDefault(); }); });
     $("cp-range").addEventListener("click", function (e) { var b = e.target.closest("[data-zoom]"); if (b) zoomAt(b.dataset.zoom === "in" ? 0.6 : 1.6); });
   })();
 
