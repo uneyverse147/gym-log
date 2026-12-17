@@ -852,6 +852,37 @@ img { -webkit-user-drag: none; }
 .ph-tbar > i { background: linear-gradient(90deg, rgba(255,255,255,0.25), rgba(255,255,255,0.75)); }
 .ph-time-d { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--faint); font-variant-numeric: tabular-nums; }
 
+
+/* water tracker */
+#water-card { --wc: #7CC8F2; }
+.w-streak { font-size: 12.5px; font-weight: 600; color: var(--muted); }
+.w-row { display: flex; align-items: center; gap: 22px; margin-top: 6px; }
+.w-big { width: 96px; height: 131px; flex: none; filter: drop-shadow(0 10px 22px rgba(0,0,0,0.5)); }
+.w-wave { transition: transform 0.6s cubic-bezier(0.45, 0.15, 0.55, 0.85); }
+.w-wave path { animation: wwave 3.2s linear infinite; }
+@keyframes wwave { to { transform: translateX(60px); } }
+#water-card.w-done .w-big { filter: drop-shadow(0 0 22px rgba(124,200,242,0.45)) drop-shadow(0 10px 22px rgba(0,0,0,0.5)); }
+.w-side { display: flex; flex-direction: column; gap: 8px; min-width: 0; flex: 1; }
+.w-num { display: flex; align-items: baseline; gap: 8px; }
+.w-num b { font-family: var(--font-display); font-size: 46px; font-weight: 700; line-height: 1; color: var(--wc); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; text-shadow: 0 0 22px rgba(124,200,242,0.35); }
+.w-num span { font-size: 15px; color: var(--fg); }
+.w-sub { font-size: 13px; color: var(--muted); }
+#water-card.w-done .w-sub { color: var(--wc); }
+.w-btns { display: flex; gap: 8px; margin-top: 4px; }
+.w-minus { width: 46px; justify-content: center; padding: 10px 0; font-size: 18px; }
+.w-plus { flex: 1; justify-content: center; color: #0D1A22; background: linear-gradient(180deg, #A6DCF8, var(--wc)); border: 0; box-shadow: 0 0 22px -8px rgba(124,200,242,0.8), inset 0 1px 0 rgba(255,255,255,0.5); }
+.w-plus:active { transform: scale(0.97); }
+.w-glasses { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; margin-top: 18px; }
+.wg { padding: 4px 0; border: 0; background: none; border-radius: 10px; display: grid; place-items: center; }
+.wg svg { width: 22px; height: 28px; }
+.wg .wg-line { fill: none; stroke: rgba(255,255,255,0.28); stroke-width: 1.6; stroke-linejoin: round; }
+.wg .wg-fill { fill: transparent; transition: fill 0.25s ease; }
+.wg.on .wg-line { stroke: var(--wc); }
+.wg.on .wg-fill { fill: var(--wc); }
+.wg.on svg { filter: drop-shadow(0 0 6px rgba(124,200,242,0.55)); }
+.wg.extra .wg-line { stroke-dasharray: 2 2; }
+@media (prefers-reduced-motion: reduce) { .w-wave path { animation: none; } .w-wave, .wg .wg-fill { transition: none; } }
+
 /* system settings: less transparency → frosted, more contrast → clear edges */
 @media (prefers-reduced-transparency: reduce) {
   .glass, .tabbar, .menu > summary, .status, .menu-pop, .t-float, .toast, #cp-back, .cp-seg, .cp-zoom .btn-sm { background: #1E1E22; -webkit-backdrop-filter: none; backdrop-filter: none; }
@@ -950,6 +981,15 @@ img { -webkit-user-drag: none; }
   </div>
 
   <!-- Calories, maintenance, weekly check -->
+  <!-- Water -->
+  <section class="card" id="water-card" aria-labelledby="w-h" data-tabs="home koerper">
+    <div class="card-head">
+      <span class="label" id="w-h">Wasser</span>
+      <span class="w-streak" id="w-streak"></span>
+    </div>
+    <div id="water-view"></div>
+  </section>
+
   <section class="card" id="energy-card" aria-labelledby="en-h" data-tabs="koerper">
     <div class="card-head">
       <span class="label" id="en-h">Kalorien &amp; Wochen-Check</span>
@@ -2409,6 +2449,54 @@ img { -webkit-user-drag: none; }
     }
     return null;
   }
+  // ---------- water: glasses per day (goal 13), stored as "water:<date>" next to the phase ----------
+  var GLASS_ML = 250;
+  function waterGoal() { return (state.settings && state.settings.waterGoal) || 13; }
+  function waterAt(d) { var w = mem.phase && mem.phase["water:" + d]; return w && w.n ? w.n : 0; }
+  function waterStreak() { // days in a row with the goal reached (today counts once it is reached)
+    var g = waterGoal(), d = todayISO(), n = 0;
+    if (waterAt(d) < g) d = addDays(d, -1);
+    while (waterAt(d) >= g) { n++; d = addDays(d, -1); }
+    return n;
+  }
+  var WATER_GLASS = '<svg viewBox="0 0 24 30" aria-hidden="true"><path class="wg-fill" d="M5.2 9 L18.8 9 L17.4 26.2 Q17.2 27.6 15.8 27.6 L8.2 27.6 Q6.8 27.6 6.6 26.2 Z"/><path class="wg-line" d="M3.5 3 L20.5 3 L18.6 26.4 Q18.3 29 15.8 29 L8.2 29 Q5.7 29 5.4 26.4 Z"/></svg>';
+  function bigGlass(f) { // a tall glass that fills up, with a calm wave on top
+    var top = 22, bot = 150, lvl = bot - (bot - top) * f, id = "wv" + uid();
+    return '<svg class="w-big" viewBox="0 0 120 164" role="img" aria-label="Glas zu ' + Math.round(f * 100) + ' Prozent voll"><defs>' +
+      '<clipPath id="' + id + 'c"><path d="M14 14 L106 14 L96 148 Q95 156 87 156 L33 156 Q25 156 24 148 Z"/></clipPath>' +
+      '<linearGradient id="' + id + 'g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#9AD8F7"/><stop offset="1" stop-color="#3D8FC4"/></linearGradient></defs>' +
+      '<g clip-path="url(#' + id + 'c)">' + (f > 0 ? '<g class="w-wave" style="transform:translateY(' + lvl.toFixed(1) + 'px)"><path fill="url(#' + id + 'g)" d="M-120 4 Q-90 -4 -60 4 T0 4 T60 4 T120 4 T180 4 T240 4 L240 200 L-120 200 Z"/></g>' : "") + "</g>" +
+      '<path d="M14 14 L106 14 L96 148 Q95 156 87 156 L33 156 Q25 156 24 148 Z" fill="none" stroke="rgba(255,255,255,0.55)" stroke-width="3" stroke-linejoin="round"/>' +
+      '<path d="M24 26 L20 120" stroke="rgba(255,255,255,0.22)" stroke-width="5" stroke-linecap="round"/></svg>';
+  }
+  function renderWater() {
+    var today = todayISO(), g = waterGoal(), n = waterAt(today), st = waterStreak();
+    if (!changed("water", [n, g, st, today])) return;
+    var f = Math.min(1, n / g), done = n >= g, l = function (x) { return (x * GLASS_ML / 1000).toLocaleString("de-DE", { maximumFractionDigits: 2 }); };
+    $("water-card").classList.toggle("w-done", done);
+    $("w-streak").textContent = st >= 2 ? "🔥 " + st + " Tage in Folge" : "";
+    var glasses = "";
+    for (var i = 0; i < Math.max(g, n); i++) glasses += '<button type="button" class="wg' + (i < n ? " on" : "") + (i >= g ? " extra" : "") + '" data-wg="' + i + '" aria-label="' + (i + 1) + (i ? " Gläser" : " Glas") + '">' + WATER_GLASS + "</button>";
+    $("water-view").innerHTML = '<div class="w-row">' + bigGlass(f) +
+      '<div class="w-side"><div class="w-num"><b>' + n + "</b><span>/ " + g + " Gläser</span></div>" +
+      '<div class="w-sub">' + (done ? "Tagesziel geschafft · " + l(n) + " l" + (n > g ? " · " + (n - g) + " extra" : "") : "Noch " + (g - n) + (g - n === 1 ? " Glas" : " Gläser") + " · " + l(n) + " von " + l(g) + " l") + "</div>" +
+      '<div class="w-btns"><button type="button" class="btn-dark w-minus" data-wadd="-1" aria-label="Ein Glas weniger"' + (n ? "" : " disabled") + '>−</button>' +
+      '<button type="button" class="w-plus" data-wadd="1">+ Glas</button></div></div></div>' +
+      '<div class="w-glasses">' + glasses + "</div>";
+  }
+  function setWater(n) {
+    if (!backend) { toast("Speicher ist noch nicht bereit."); return; }
+    var d = todayISO(), before = waterAt(d), g = waterGoal(); n = Math.max(0, Math.min(40, n));
+    if (n === before) return;
+    backend.put("phase", "water:" + d, { date: d, n: n, updatedAt: Date.now() }).then(function () {
+      if (before < g && n >= g) { toast("💧 Wasserziel geschafft! " + g + " Gläser", true); try { if (navigator.vibrate) navigator.vibrate([20, 50, 30]); } catch (e) {} }
+    }, function () { toast("Speichern fehlgeschlagen. Bitte nochmal versuchen."); });
+  }
+  $("water-view").addEventListener("click", function (e) {
+    var a = e.target.closest("[data-wadd]"), b = e.target.closest("[data-wg]"), n = waterAt(todayISO());
+    if (a) setWater(n + (+a.dataset.wadd));
+    else if (b) { var i = +b.dataset.wg; setWater(i === n - 1 ? i : i + 1); } // tap a glass to fill up to it; tap the last full one to empty it
+  });
   function kcalList() { return Object.keys(mem.phase || {}).filter(function (k) { return k.indexOf("kcal:") === 0; }).map(function (k) { return mem.phase[k]; }).filter(function (x) { return x && x.kcal; }); }
   // real maintenance from the last 3 weeks: average kcal + weekly loss × 1100
   function maintenance() {
@@ -2920,7 +3008,7 @@ img { -webkit-user-drag: none; }
   document.body.setAttribute("data-tab", ui.tab);
   document.querySelectorAll("[data-tab-btn]").forEach(function (b) { if (b.dataset.tabBtn === ui.tab) b.setAttribute("aria-current", "page"); });
 
-  function render() { if (ui.page) renderChartPage(); else { renderReview(); renderRotation(); renderRotHistory(); renderCalendar(); renderEnergy(); renderWeekGoal(); renderWeighHint(); maybeBackup(); renderPhase(); renderBw(); renderExercises(); renderMilestones(); renderAchievements(); renderKabinett(); renderPhotos(); } }
+  function render() { if (ui.page) renderChartPage(); else { renderReview(); renderRotation(); renderRotHistory(); renderCalendar(); renderEnergy(); renderWeekGoal(); renderWeighHint(); renderWater(); maybeBackup(); renderPhase(); renderBw(); renderExercises(); renderMilestones(); renderAchievements(); renderKabinett(); renderPhotos(); } }
 
   // ---------- rest timer ----------
   var timer = lsGet("gymlog.timer") || { endAt: 0, total: 210, label: "", doneAt: 0 };
@@ -3536,7 +3624,7 @@ img { -webkit-user-drag: none; }
         (d[c] || []).forEach(function (x) { var data = Object.assign({}, x); delete data.id; rows.push({ user_id: userId, collection: c, id: String(x.id), data: data }); });
       });
       if (d.phase) rows.push({ user_id: userId, collection: "phase", id: "current", data: d.phase });
-      (d.rotation || []).concat(d.phasesDone || [], d.gym || [], d.kcal || []).forEach(function (r) { if (r && /^(rot|done|gym|kcal):/.test(r.id)) { var data = Object.assign({}, r); delete data.id; rows.push({ user_id: userId, collection: "phase", id: r.id, data: data }); } });
+      (d.rotation || []).concat(d.phasesDone || [], d.gym || [], d.kcal || [], d.water || []).forEach(function (r) { if (r && /^(rot|done|gym|kcal|water):/.test(r.id)) { var data = Object.assign({}, r); delete data.id; rows.push({ user_id: userId, collection: "phase", id: r.id, data: data }); } });
       if (d.settings && typeof d.settings === "object") rows.push({ user_id: userId, collection: "phase", id: "settings", data: d.settings });
       (d.photoDocs || []).forEach(function (ph) { if (ph && ph.id && ph.path) { var data = Object.assign({}, ph); delete data.id; rows.push({ user_id: userId, collection: "photos", id: String(ph.id), data: data }); } });
       var photos = d.photos || [], done = 0, total = rows.length + photos.length;
@@ -3570,6 +3658,7 @@ img { -webkit-user-drag: none; }
     out.settings = state.settings;
     out.gym = Object.keys(state.gym).map(function (k) { return Object.assign({ id: "gym:" + k }, state.gym[k]); });
     out.kcal = kcalList().map(function (x) { return Object.assign({ id: "kcal:" + x.date }, x); });
+    out.water = Object.keys(mem.phase || {}).filter(function (k) { return k.indexOf("water:") === 0; }).map(function (k) { return Object.assign({ id: k }, mem.phase[k]); });
     out.photoDocs = Object.keys(mem.photos || {}).map(function (id) { return Object.assign({ id: id }, mem.photos[id]); });
     return out;
   }
@@ -3623,6 +3712,7 @@ img { -webkit-user-drag: none; }
     out.settings = state.settings;
     out.gym = Object.keys(state.gym).map(function (k) { return Object.assign({ id: "gym:" + k }, state.gym[k]); });
     out.kcal = kcalList().map(function (x) { return Object.assign({ id: "kcal:" + x.date }, x); });
+    out.water = Object.keys(mem.phase || {}).filter(function (k) { return k.indexOf("water:") === 0; }).map(function (k) { return Object.assign({ id: k }, mem.phase[k]); });
     var photos = Object.keys(mem.photos || {}).map(function (id) { return Object.assign({ id: id }, mem.photos[id]); });
     toast("Backup wird erstellt …");
     var p = Promise.resolve(), list = [];
