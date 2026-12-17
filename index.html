@@ -860,7 +860,7 @@ img { -webkit-user-drag: none; }
 .w-big { width: 96px; height: 131px; flex: none; filter: drop-shadow(0 10px 22px rgba(0,0,0,0.5)); }
 .w-wave { transition: transform 0.6s cubic-bezier(0.45, 0.15, 0.55, 0.85); }
 .w-wave path { animation: wwave 3.2s linear infinite; }
-@keyframes wwave { to { transform: translateX(60px); } }
+@keyframes wwave { to { transform: translateX(120px); } }
 #water-card.w-done .w-big { filter: drop-shadow(0 0 22px rgba(124,200,242,0.45)) drop-shadow(0 10px 22px rgba(0,0,0,0.5)); }
 .w-side { display: flex; flex-direction: column; gap: 8px; min-width: 0; flex: 1; }
 .w-num { display: flex; align-items: baseline; gap: 8px; }
@@ -2465,7 +2465,7 @@ img { -webkit-user-drag: none; }
     return '<svg class="w-big" viewBox="0 0 120 164" role="img" aria-label="Glas zu ' + Math.round(f * 100) + ' Prozent voll"><defs>' +
       '<clipPath id="' + id + 'c"><path d="M14 14 L106 14 L96 148 Q95 156 87 156 L33 156 Q25 156 24 148 Z"/></clipPath>' +
       '<linearGradient id="' + id + 'g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#9AD8F7"/><stop offset="1" stop-color="#3D8FC4"/></linearGradient></defs>' +
-      '<g clip-path="url(#' + id + 'c)">' + (f > 0 ? '<g class="w-wave" style="transform:translateY(' + lvl.toFixed(1) + 'px)"><path fill="url(#' + id + 'g)" d="M-120 4 Q-90 -4 -60 4 T0 4 T60 4 T120 4 T180 4 T240 4 L240 200 L-120 200 Z"/></g>' : "") + "</g>" +
+      '<g clip-path="url(#' + id + 'c)">' + (f > 0 ? '<g class="w-wave" style="transform:translateY(' + lvl.toFixed(1) + 'px)"><path fill="url(#' + id + 'g)" style="animation-delay:-' + ((Date.now() / 1000) % 3.2).toFixed(2) + 's" d="M-240 4 Q-210 -4 -180 4 T-120 4 T-60 4 T0 4 T60 4 T120 4 T180 4 T240 4 L240 200 L-240 200 Z"/></g>' : "") + "</g>" +
       '<path d="M14 14 L106 14 L96 148 Q95 156 87 156 L33 156 Q25 156 24 148 Z" fill="none" stroke="rgba(255,255,255,0.55)" stroke-width="3" stroke-linejoin="round"/>' +
       '<path d="M24 26 L20 120" stroke="rgba(255,255,255,0.22)" stroke-width="5" stroke-linecap="round"/></svg>';
   }
