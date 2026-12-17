@@ -842,6 +842,16 @@ img { -webkit-user-drag: none; }
 .ph-bar > i { background: linear-gradient(90deg, #16A34A, var(--accent-2)); box-shadow: 0 0 12px -2px var(--accent-glow); }
 .ph-prog.off .ph-prog-h b, .ph-prog.off .ph-prog-h em { color: #EFA661; text-shadow: none; }
 
+
+/* phase card: timeline from start to end */
+.ph-time { display: flex; flex-direction: column; gap: 8px; margin-top: -6px; }
+.ph-time-h { display: flex; align-items: baseline; gap: 8px; font-size: 14px; color: var(--muted); }
+.ph-time-h b { color: var(--fg); font-weight: 600; }
+.ph-time-h em { margin-left: auto; font-style: normal; font-size: 13px; font-weight: 600; color: var(--muted); }
+.ph-tbar { height: 6px; }
+.ph-tbar > i { background: linear-gradient(90deg, rgba(255,255,255,0.25), rgba(255,255,255,0.75)); }
+.ph-time-d { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--faint); font-variant-numeric: tabular-nums; }
+
 /* system settings: less transparency → frosted, more contrast → clear edges */
 @media (prefers-reduced-transparency: reduce) {
   .glass, .tabbar, .menu > summary, .status, .menu-pop, .t-float, .toast, #cp-back, .cp-seg, .cp-zoom .btn-sm { background: #1E1E22; -webkit-backdrop-filter: none; backdrop-filter: none; }
@@ -1415,6 +1425,11 @@ img { -webkit-user-drag: none; }
     var stats = "", nowBw = latestBw(), startBw = bwAtOrBefore(p.start);
     if (startBw && nowBw && done >= 7 && nowBw.kg !== startBw.kg) stats += stat(signed((nowBw.kg - startBw.kg) / (done / 7)), "kg / Woche");
     if (p.target && nowBw) stats += stat(kg(Math.abs(p.target - nowBw.kg)), "kg bis Ziel " + kg(p.target));
+    // timeline of the phase: how much of the time from start to end has passed
+    var tPct = notStarted ? 0 : done / total, dayNo = notStarted ? 0 : Math.min(total, done + 1);
+    var timeline = '<div class="ph-time"><div class="ph-time-h"><span>' + (notStarted ? "Startet am " + fmtNum(p.start) : left < 0 ? "Phase beendet" : "Tag <b>" + dayNo + "</b> von " + total) + "</span><em>" + Math.round(tPct * 100) + " % der Zeit</em></div>" +
+      '<div class="bar ph-tbar" role="img" aria-label="' + Math.round(tPct * 100) + ' Prozent der Zeit vergangen"><i style="width:' + (tPct * 100).toFixed(1) + '%"></i></div>' +
+      '<div class="ph-time-d"><span>' + fmtNum(p.start) + "</span><span>" + fmtNum(p.end) + "</span></div></div>";
     // progress towards the goal: lost (cut) or gained (bulk) so far, out of the whole way
     var prog = "";
     if ((p.type === "cut" || p.type === "bulk") && p.target && startBw && nowBw && !notStarted) {
@@ -1429,7 +1444,7 @@ img { -webkit-user-drag: none; }
       '<div class="phase-name ' + cls + '"><i></i>' + name + "</div>" +
       '<div class="ring-row">' + ring(notStarted ? 1 : (total - done) / total, '<div class="ring-num">' + n + '</div><div class="ring-cap">' + cap + "</div>", n + " " + cap, tone) +
       '<div class="ring-side"><div class="kv"><span>Ende</span><b>' + fmtNum(p.end) + "</b></div></div></div>" +
-      prog + (stats ? '<div class="stats two">' + stats + "</div>" : "") + "</div>";
+      prog + timeline + (stats ? '<div class="stats two">' + stats + "</div>" : "") + "</div>";
   }
 
   // plain change: latest weigh-in vs. the weigh-in from 1 week / 2 weeks / 1 month before it
