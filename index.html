@@ -471,6 +471,7 @@ button.rot-chip:active { transform: scale(0.98); }
 .wk-rate b { color: var(--fg); }
 .wk-hint { font-size: 12px; color: var(--faint); }
 .wk-how { margin-top: 6px; }
+.en-how { margin: 12px 2px 2px; }
 .wk-how summary { font-size: 12px; }
 .wk-how-body { margin-top: 8px; font-size: 12px; line-height: 1.5; color: var(--muted); display: flex; flex-direction: column; gap: 6px; }
 .wk-how-body b { color: var(--fg); font-weight: 600; }
@@ -823,6 +824,23 @@ h1 { font-size: 30px; letter-spacing: -0.02em; }
 @media (prefers-reduced-motion: reduce) { .ring.gring::before, .ring.gring::after, .ring-beam { animation: none; } }
 /* primary buttons get the same thinner line and calm sweep as the rings */
 .btn-primary, .pill-btn.good { border-width: 1px; animation-timing-function: cubic-bezier(0.45, 0.15, 0.55, 0.85); animation-duration: 4.2s; box-shadow: 0 0 18px -10px var(--accent-glow); }
+
+
+/* feel like an app, not a web page: no text selection or long-press menu (except in fields),
+   no grey flash when tapping, no zoom on double tap */
+html { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+input, textarea, select, [contenteditable="true"] { -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
+img { -webkit-user-drag: none; }
+
+
+/* phase card: kg lost (cut) or gained (bulk) out of the whole way to the goal */
+.ph-prog { display: flex; flex-direction: column; gap: 10px; }
+.ph-prog-h { display: flex; align-items: baseline; gap: 8px; }
+.ph-prog-h b { font-family: var(--font-display); font-size: 30px; font-weight: 700; color: var(--accent-2); font-variant-numeric: tabular-nums; letter-spacing: -0.01em; text-shadow: 0 0 18px var(--accent-glow); }
+.ph-prog-h span { font-size: 15px; color: var(--fg); }
+.ph-prog-h em { margin-left: auto; font-style: normal; font-size: 13px; font-weight: 600; color: var(--accent-2); }
+.ph-bar > i { background: linear-gradient(90deg, #16A34A, var(--accent-2)); box-shadow: 0 0 12px -2px var(--accent-glow); }
+.ph-prog.off .ph-prog-h b, .ph-prog.off .ph-prog-h em { color: #EFA661; text-shadow: none; }
 
 /* system settings: less transparency → frosted, more contrast → clear edges */
 @media (prefers-reduced-transparency: reduce) {
@@ -1397,11 +1415,21 @@ h1 { font-size: 30px; letter-spacing: -0.02em; }
     var stats = "", nowBw = latestBw(), startBw = bwAtOrBefore(p.start);
     if (startBw && nowBw && done >= 7 && nowBw.kg !== startBw.kg) stats += stat(signed((nowBw.kg - startBw.kg) / (done / 7)), "kg / Woche");
     if (p.target && nowBw) stats += stat(kg(Math.abs(p.target - nowBw.kg)), "kg bis Ziel " + kg(p.target));
+    // progress towards the goal: lost (cut) or gained (bulk) so far, out of the whole way
+    var prog = "";
+    if ((p.type === "cut" || p.type === "bulk") && p.target && startBw && nowBw && !notStarted) {
+      var way = Math.abs(startBw.kg - p.target), got = p.type === "cut" ? startBw.kg - nowBw.kg : nowBw.kg - startBw.kg;
+      if (way > 0) {
+        var pct = Math.max(0, Math.min(1, got / way)), word = p.type === "cut" ? "verloren" : "zugenommen";
+        prog = '<div class="ph-prog' + (got < 0 ? " off" : "") + '"><div class="ph-prog-h"><b>' + (got < 0 ? "−" : "") + kg(Math.abs(got)) + "</b><span>/ " + kg(way) + " kg " + word + "</span><em>" + Math.round(pct * 100) + " %</em></div>" +
+          '<div class="bar ph-bar" role="img" aria-label="' + kg(got) + " von " + kg(way) + " kg " + word + '"><i style="width:' + (pct * 100).toFixed(1) + '%"></i></div></div>';
+      }
+    }
     v.innerHTML = '<div style="display:flex;flex-direction:column;gap:20px">' +
       '<div class="phase-name ' + cls + '"><i></i>' + name + "</div>" +
       '<div class="ring-row">' + ring(notStarted ? 1 : (total - done) / total, '<div class="ring-num">' + n + '</div><div class="ring-cap">' + cap + "</div>", n + " " + cap, tone) +
       '<div class="ring-side"><div class="kv"><span>Ende</span><b>' + fmtNum(p.end) + "</b></div></div></div>" +
-      (stats ? '<div class="stats two">' + stats + "</div>" : "") + "</div>";
+      prog + (stats ? '<div class="stats two">' + stats + "</div>" : "") + "</div>";
   }
 
   // plain change: latest weigh-in vs. the weigh-in from 1 week / 2 weeks / 1 month before it
@@ -2417,6 +2445,20 @@ h1 { font-size: 30px; letter-spacing: -0.02em; }
     if (r.adjust && kc.length >= 3) r.newTarget = Math.round((kc.reduce(function (a, x) { return a + x.kcal; }, 0) / kc.length + r.adjust) / 10) * 10;
     return r;
   }
+  // how the maintenance calories come about, with the real numbers, and why they move a little every day
+  function enHow(m) {
+    var nums = m.kcal
+      ? "<div>Deine letzten 3 Wochen: Ø <b>" + m.avg.toLocaleString("de-DE") + " kcal</b> pro Tag gegessen (" + m.days + " Tage eingetragen). Dein Trendgewicht ist in " + m.span + " Tagen um <b>" + kg2(Math.abs(m.lossWk)) + " kg pro Woche</b> " + (m.lossWk >= 0 ? "gesunken" : "gestiegen") + ".<br>" +
+        "1 kg Körpergewicht entspricht etwa 7.700 kcal, pro Woche also rund 1.100 kcal am Tag.<br>" +
+        "Erhaltung = " + m.avg.toLocaleString("de-DE") + " " + (m.lossWk >= 0 ? "+" : "−") + " " + kg2(Math.abs(m.lossWk)) + " × 1.100 ≈ <b>" + m.kcal.toLocaleString("de-DE") + " kcal</b></div>"
+      : "<div>Sobald du in 3 Wochen an mindestens 10 Tagen Kalorien einträgst, rechnet die App hier deine Erhaltung aus.</div>";
+    return '<details class="wk-how en-how"' + (ui.enHowOpen ? " open" : "") + '><summary>Was bedeutet die Erhaltung?</summary><div class="wk-how-body">' +
+      "<div>Die <b>Erhaltung</b> ist die Kalorienmenge, bei der dein Gewicht gleich bleiben würde. Die App rechnet sie aus dem, was du wirklich gegessen hast, und wie sich dein Gewicht dabei verändert hat. Das ist genauer als eine Formel aus Größe und Alter.</div>" +
+      nums +
+      "<div><b>Warum sie sich jeden Tag ändert:</b> Gerechnet wird immer mit den letzten 3 Wochen. Jeden Tag kommt ein neuer Tag dazu und der älteste fällt raus. Kleine Schwankungen von 20–80 kcal sind deshalb normal und kein Signal. Wichtig ist die Richtung über mehrere Wochen.</div>" +
+      "<div><b>Was sie dir bringt:</b> " + ({ bulk: "Im Bulk isst du ungefähr 200–300 kcal über diesem Wert.", maintain: "Beim Halten isst du ungefähr diesen Wert." }[(state.phase && state.phase.type)] || "Im Cut isst du ungefähr 300–500 kcal unter diesem Wert.") + " Steigt oder fällt die Erhaltung über Wochen deutlich, weißt du, dass sich dein Verbrauch verändert hat. Der Wochen-Check darunter sagt dir jeden Sonntag konkret, ob du etwas ändern solltest.</div>" +
+      "</div></details>";
+  }
   // "So wird gerechnet": the real numbers of this check and the rules behind the verdict
   function weekHow(w) {
     var type = (state.phase && state.phase.type) || "cut", f = function (d) { return fmtDate(d, { day: "2-digit", month: "2-digit" }); };
@@ -2449,6 +2491,7 @@ h1 { font-size: 30px; letter-spacing: -0.02em; }
     h += '<div class="en-tile"><span class="en-k">Erhaltung</span>' + (m.kcal ? '<b class="en-v">' + m.kcal.toLocaleString("de-DE") + ' <small>kcal</small></b><span class="en-s">Ø ' + m.avg.toLocaleString("de-DE") + " kcal · " + (m.lossWk >= 0 ? "−" : "+") + kg(Math.abs(m.lossWk)) + " kg/Woche · " + m.days + " Tage</span>"
       : '<b class="en-v na">–</b><span class="en-s">Trag in 3 Wochen mind. 10 Tage Kalorien ein (bisher ' + m.days + ")</span>") + "</div>";
     h += '<div class="en-tile"><span class="en-k">Trendgewicht</span>' + (tNow ? '<b class="en-v">' + kg(tNow.y) + ' <small>kg</small></b><span class="en-s">' + (pl != null ? (tNow.y - pl >= 0 ? kg(tNow.y - pl) + " kg über Plan" : kg(pl - tNow.y) + " kg unter Plan") : "ohne Tagesschwankungen") + "</span>" : '<b class="en-v na">–</b>') + "</div></div>";
+    h += enHow(m);
     h += '<div class="wk-check ' + w.tone + '"><div class="wk-check-h"><span>Wochen-Check · ' + fmtDate(w.mon, { day: "2-digit", month: "2-digit" }) + "–" + fmtDate(w.sun, { day: "2-digit", month: "2-digit" }) + "</span>" + (w.avg != null ? "<span>Ø " + kg(w.avg) + " kg</span>" : "") + "</div>" +
       '<b class="wk-verdict">' + esc(w.verdict) + "</b>" + (w.rateText ? '<span class="wk-rate">' + w.rateText + "</span>" : "") +
       (w.newTarget ? '<span class="wk-rate">Neues Tagesziel: ca. <b>' + w.newTarget.toLocaleString("de-DE") + " kcal</b></span>" : "") +
@@ -2458,7 +2501,7 @@ h1 { font-size: 30px; letter-spacing: -0.02em; }
     $("week-hint").hidden = !isSun || w.tone === "na";
     $("week-hint").innerHTML = "<span>📋</span><span>Wochen-Check: " + esc(w.verdict) + "</span><b>Ansehen ›</b>";
   }
-  $("energy-view").addEventListener("toggle", function (e) { if (e.target.classList && e.target.classList.contains("wk-how")) ui.wkHowOpen = e.target.open; }, true);
+  $("energy-view").addEventListener("toggle", function (e) { if (e.target.classList && e.target.classList.contains("en-how")) ui.enHowOpen = e.target.open; else if (e.target.classList && e.target.classList.contains("wk-how")) ui.wkHowOpen = e.target.open; }, true);
   function saveKcal() {
     if (!backend) return;
     var d = $("kcal-date").value || todayISO(), v = parseInt(String($("kcal-in").value).replace(/\D/g, ""), 10), id = "kcal:" + d, had = mem.phase && mem.phase[id];
@@ -3589,6 +3632,9 @@ h1 { font-size: 30px; letter-spacing: -0.02em; }
   window.addEventListener("online", function () { updateStatus(); loadAll(); flush(); });
   window.addEventListener("offline", updateStatus);
   document.addEventListener("visibilitychange", function () { if (!document.hidden && userId) { loadAll(); flush(); } });
+
+  // no browser menu on long press (images, links, text), except in input fields
+  document.addEventListener("contextmenu", function (e) { if (!(e.target.closest && e.target.closest("input, textarea, select, [contenteditable='true']"))) e.preventDefault(); });
 
   // boot
   route();
