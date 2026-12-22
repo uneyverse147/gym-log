@@ -883,6 +883,33 @@ img { -webkit-user-drag: none; }
 .wg.extra .wg-line { stroke-dasharray: 2 2; }
 @media (prefers-reduced-motion: reduce) { .w-wave path { animation: none; } .w-wave, .wg .wg-fill { transition: none; } }
 
+
+/* water: day picker + history */
+.w-datebtn { color: var(--fg); }
+.w-past { font-size: 13px; color: var(--wc); margin: 2px 0 6px; }
+.w-past .link { font-size: 13px; }
+.w-streak { margin-top: 12px; font-size: 13px; font-weight: 600; color: var(--muted); }
+.w-hist { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 12px; }
+.w-hlist { display: flex; flex-direction: column; gap: 4px; margin-top: 10px; max-height: 340px; overflow-y: auto; }
+.w-hrow { display: grid; grid-template-columns: 108px 1fr 44px 16px; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 12px; border: 1px solid transparent; background: rgba(255,255,255,0.025); color: var(--fg); font: inherit; font-size: 13px; font-weight: 500; text-align: left; }
+.w-hrow.sel { border-color: rgba(124,200,242,0.5); background: rgba(124,200,242,0.07); }
+.w-hd { color: var(--muted); white-space: nowrap; }
+.w-hbar { height: 6px; border-radius: 999px; background: rgba(255,255,255,0.07); overflow: hidden; }
+.w-hbar i { display: block; height: 100%; border-radius: inherit; background: rgba(124,200,242,0.55); }
+.w-hrow.ok .w-hbar i { background: var(--wc); box-shadow: 0 0 8px rgba(124,200,242,0.6); }
+.w-hrow b { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+.w-hrow em { font-style: normal; color: var(--wc); }
+.w-hnote { margin-top: 8px; font-size: 12px; color: var(--faint); }
+/* calories for a period */
+.kc-range { margin-top: 12px; }
+.kc-range-row { margin-top: 12px; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.kc-range-row .field:first-child { grid-column: 1 / -1; }
+.kcr-over { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 13px; color: var(--muted); }
+.kcr-over input { width: 18px; height: 18px; accent-color: var(--accent); }
+.kcr-foot { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
+.kcr-hint { font-size: 12.5px; color: var(--muted); margin-right: auto; }
+.kcr-foot .btn-primary:disabled { opacity: 0.45; animation: none; }
+
 /* system settings: less transparency → frosted, more contrast → clear edges */
 @media (prefers-reduced-transparency: reduce) {
   .glass, .tabbar, .menu > summary, .status, .menu-pop, .t-float, .toast, #cp-back, .cp-seg, .cp-zoom .btn-sm { background: #1E1E22; -webkit-backdrop-filter: none; backdrop-filter: none; }
@@ -985,7 +1012,7 @@ img { -webkit-user-drag: none; }
   <section class="card" id="water-card" aria-labelledby="w-h" data-tabs="home koerper">
     <div class="card-head">
       <span class="label" id="w-h">Wasser</span>
-      <span class="w-streak" id="w-streak"></span>
+      <label class="rot-datebtn w-datebtn"><span id="w-date-t">Heute</span> ▾<input type="date" id="w-date" aria-label="Tag für Wasser wählen"></label>
     </div>
     <div id="water-view"></div>
   </section>
@@ -998,6 +1025,16 @@ img { -webkit-user-drag: none; }
       <div class="field" style="flex:1 1 120px"><label for="kcal-in" id="kcal-label">Kalorien heute</label><input type="text" id="kcal-in" inputmode="numeric" autocomplete="off" enterkeyhint="done" placeholder="z. B. 2400"></div>
       <div class="field" style="flex:1 1 130px"><label for="kcal-date">Tag</label><input type="date" id="kcal-date"></div>
     </form>
+    <details class="kc-range" id="kc-range">
+      <summary>Für mehrere Tage auf einmal eintragen</summary>
+      <div class="row kc-range-row">
+        <div class="field" style="flex:1 1 110px"><label for="kcr-kcal">Kalorien pro Tag</label><input type="text" id="kcr-kcal" inputmode="numeric" autocomplete="off" enterkeyhint="done" placeholder="z. B. 2300"></div>
+        <div class="field" style="flex:1 1 120px"><label for="kcr-from">Von</label><input type="date" id="kcr-from"></div>
+        <div class="field" style="flex:1 1 120px"><label for="kcr-to">Bis</label><input type="date" id="kcr-to"></div>
+      </div>
+      <label class="kcr-over"><input type="checkbox" id="kcr-over"> Tage, die schon einen Wert haben, überschreiben</label>
+      <div class="kcr-foot"><span class="kcr-hint" id="kcr-hint"></span><button type="button" class="btn-primary btn-sm" id="kcr-save" disabled>Speichern</button></div>
+    </details>
     <div id="energy-view"></div>
   </section>
 
@@ -2469,31 +2506,47 @@ img { -webkit-user-drag: none; }
       '<path d="M14 14 L106 14 L96 148 Q95 156 87 156 L33 156 Q25 156 24 148 Z" fill="none" stroke="rgba(255,255,255,0.55)" stroke-width="3" stroke-linejoin="round"/>' +
       '<path d="M24 26 L20 120" stroke="rgba(255,255,255,0.22)" stroke-width="5" stroke-linecap="round"/></svg>';
   }
+  function waterDay() { var today = todayISO(); return ui.waterDate && ui.waterDate < today ? ui.waterDate : today; }
+  function waterDays() { return Object.keys(mem.phase || {}).filter(function (k) { return k.indexOf("water:") === 0 && mem.phase[k] && mem.phase[k].n > 0; }).map(function (k) { return mem.phase[k]; }).sort(function (a, b) { return a.date < b.date ? 1 : -1; }); }
   function renderWater() {
-    var today = todayISO(), g = waterGoal(), n = waterAt(today), st = waterStreak();
-    if (!changed("water", [n, g, st, today])) return;
+    var today = todayISO(), d = waterDay(), isToday = d === today, g = waterGoal(), n = waterAt(d), st = waterStreak(), hist = waterDays();
+    if (!changed("water", [n, g, st, d, today, hist.map(function (x) { return x.date + x.n; }).join(), ui.wHistOpen])) return;
     var f = Math.min(1, n / g), done = n >= g, l = function (x) { return (x * GLASS_ML / 1000).toLocaleString("de-DE", { maximumFractionDigits: 2 }); };
     $("water-card").classList.toggle("w-done", done);
-    $("w-streak").textContent = st >= 2 ? "🔥 " + st + " Tage in Folge" : "";
+    $("w-date").max = today; $("w-date").value = d;
+    $("w-date-t").textContent = isToday ? "Heute" : fmtDate(d, { weekday: "short", day: "2-digit", month: "2-digit" });
     var glasses = "";
     for (var i = 0; i < Math.max(g, n); i++) glasses += '<button type="button" class="wg' + (i < n ? " on" : "") + (i >= g ? " extra" : "") + '" data-wg="' + i + '" aria-label="' + (i + 1) + (i ? " Gläser" : " Glas") + '">' + WATER_GLASS + "</button>";
-    $("water-view").innerHTML = '<div class="w-row">' + bigGlass(f) +
+    var rows = hist.map(function (x) {
+      var ok = x.n >= g, w = Math.min(100, x.n / g * 100);
+      return '<button type="button" class="w-hrow' + (x.date === d ? " sel" : "") + (ok ? " ok" : "") + '" data-wday="' + x.date + '"><span class="w-hd">' + (x.date === today ? "Heute" : fmtDate(x.date, { weekday: "short", day: "2-digit", month: "2-digit", year: "2-digit" })) + "</span>" +
+        '<span class="w-hbar"><i style="width:' + w.toFixed(0) + '%"></i></span><b>' + x.n + "/" + g + "</b><em>" + (ok ? "✓" : "") + "</em></button>";
+    }).join("");
+    $("water-view").innerHTML = (isToday ? "" : '<div class="w-past">Du bearbeitest den ' + fmtDate(d, { weekday: "long", day: "numeric", month: "long" }) + ' · <button type="button" class="link" data-wtoday>zurück zu heute</button></div>') +
+      '<div class="w-row">' + bigGlass(f) +
       '<div class="w-side"><div class="w-num"><b>' + n + "</b><span>/ " + g + " Gläser</span></div>" +
       '<div class="w-sub">' + (done ? "Tagesziel geschafft · " + l(n) + " l" + (n > g ? " · " + (n - g) + " extra" : "") : "Noch " + (g - n) + (g - n === 1 ? " Glas" : " Gläser") + " · " + l(n) + " von " + l(g) + " l") + "</div>" +
       '<div class="w-btns"><button type="button" class="btn-dark w-minus" data-wadd="-1" aria-label="Ein Glas weniger"' + (n ? "" : " disabled") + '>−</button>' +
       '<button type="button" class="w-plus" data-wadd="1">+ Glas</button></div></div></div>' +
-      '<div class="w-glasses">' + glasses + "</div>";
+      '<div class="w-glasses">' + glasses + "</div>" +
+      (st >= 2 ? '<div class="w-streak">🔥 ' + st + " Tage in Folge geschafft</div>" : "") +
+      (hist.length ? '<details class="w-hist"' + (ui.wHistOpen ? " open" : "") + "><summary>Alle Tage (" + hist.length + ") · " + hist.filter(function (x) { return x.n >= g; }).length + "× Ziel geschafft</summary>" +
+        '<div class="w-hlist">' + rows + '</div><div class="w-hnote">Tippe auf einen Tag, um ihn zu bearbeiten. Einen Tag ohne Eintrag wählst du oben über das Datum.</div></details>' : "");
   }
+  $("w-date").addEventListener("change", function () { var v = this.value; ui.waterDate = v && v < todayISO() ? v : null; renderWater(); });
+  $("water-view").addEventListener("toggle", function (e) { if (e.target.classList && e.target.classList.contains("w-hist")) ui.wHistOpen = e.target.open; }, true);
   function setWater(n) {
     if (!backend) { toast("Speicher ist noch nicht bereit."); return; }
-    var d = todayISO(), before = waterAt(d), g = waterGoal(); n = Math.max(0, Math.min(40, n));
+    var d = waterDay(), before = waterAt(d), g = waterGoal(); n = Math.max(0, Math.min(40, n));
     if (n === before) return;
     backend.put("phase", "water:" + d, { date: d, n: n, updatedAt: Date.now() }).then(function () {
-      if (before < g && n >= g) { toast("💧 Wasserziel geschafft! " + g + " Gläser", true); try { if (navigator.vibrate) navigator.vibrate([20, 50, 30]); } catch (e) {} }
+      if (before < g && n >= g && d === todayISO()) { toast("💧 Wasserziel geschafft! " + g + " Gläser", true); try { if (navigator.vibrate) navigator.vibrate([20, 50, 30]); } catch (e) {} }
     }, function () { toast("Speichern fehlgeschlagen. Bitte nochmal versuchen."); });
   }
   $("water-view").addEventListener("click", function (e) {
-    var a = e.target.closest("[data-wadd]"), b = e.target.closest("[data-wg]"), n = waterAt(todayISO());
+    var a = e.target.closest("[data-wadd]"), b = e.target.closest("[data-wg]"), h = e.target.closest("[data-wday]"), n = waterAt(waterDay());
+    if (e.target.closest("[data-wtoday]")) { ui.waterDate = null; renderWater(); return; }
+    if (h) { ui.waterDate = h.dataset.wday; renderWater(); $("water-card").scrollIntoView({ behavior: "smooth", block: "start" }); return; }
     if (a) setWater(n + (+a.dataset.wadd));
     else if (b) { var i = +b.dataset.wg; setWater(i === n - 1 ? i : i + 1); } // tap a glass to fill up to it; tap the last full one to empty it
   });
@@ -2605,6 +2658,41 @@ img { -webkit-user-drag: none; }
     $("week-hint").innerHTML = "<span>📋</span><span>Wochen-Check: " + esc(w.verdict) + "</span><b>Ansehen ›</b>";
   }
   $("energy-view").addEventListener("toggle", function (e) { if (e.target.classList && e.target.classList.contains("en-how")) ui.enHowOpen = e.target.open; else if (e.target.classList && e.target.classList.contains("wk-how")) ui.wkHowOpen = e.target.open; }, true);
+  // calories for a whole period: one value for every day from … to …
+  function kcrState() {
+    var from = $("kcr-from").value, to = $("kcr-to").value, v = parseInt(String($("kcr-kcal").value).replace(/\D/g, ""), 10), over = $("kcr-over").checked;
+    var r = { from: from, to: to, v: v, days: [], skip: 0, same: 0 };
+    if (!from || !to || to < from) return r;
+    for (var d = from, i = 0; d <= to && i < 400; d = addDays(d, 1), i++) {
+      var cur = mem.phase && mem.phase["kcal:" + d];
+      if (cur && cur.kcal === v) { r.same++; continue; }
+      if (cur && cur.kcal && !over) { r.skip++; continue; }
+      r.days.push(d);
+    }
+    return r;
+  }
+  function kcrHint() {
+    var r = kcrState(), ok = r.v >= 500 && r.v <= 10000;
+    if (!r.from || !r.to) { $("kcr-hint").textContent = "Zeitraum wählen"; $("kcr-save").disabled = true; return; }
+    if (r.to < r.from) { $("kcr-hint").textContent = "„Bis“ liegt vor „Von“"; $("kcr-save").disabled = true; return; }
+    var total = daysBetween(r.from, r.to) + 1;
+    $("kcr-hint").textContent = total + (total === 1 ? " Tag" : " Tage") + (r.skip ? " · " + r.skip + " mit Wert bleiben" : "") + (r.same ? " · " + r.same + " schon so" : "");
+    $("kcr-save").disabled = !ok || !r.days.length;
+    $("kcr-save").textContent = r.days.length ? "Für " + r.days.length + (r.days.length === 1 ? " Tag" : " Tage") + " speichern" : "Speichern";
+  }
+  ["kcr-kcal", "kcr-from", "kcr-to", "kcr-over"].forEach(function (id) { $(id).addEventListener("input", kcrHint); $(id).addEventListener("change", kcrHint); });
+  $("kc-range").addEventListener("toggle", function () {
+    if (!this.open) return;
+    if (!$("kcr-from").value) $("kcr-from").value = todayISO();
+    if (!$("kcr-to").value) $("kcr-to").value = addDays(todayISO(), 13);
+    kcrHint();
+  });
+  $("kcr-save").addEventListener("click", function () {
+    var r = kcrState(); if (!backend || !(r.v >= 500 && r.v <= 10000) || !r.days.length) return;
+    backend.putMany("phase", r.days.map(function (d) { return { id: "kcal:" + d, d: { date: d, kcal: r.v, updatedAt: Date.now() } }; }));
+    toast(r.v.toLocaleString("de-DE") + " kcal für " + r.days.length + (r.days.length === 1 ? " Tag" : " Tage") + " gespeichert");
+    sig.energy = null; renderEnergy(); kcrHint();
+  });
   function saveKcal() {
     if (!backend) return;
     var d = $("kcal-date").value || todayISO(), v = parseInt(String($("kcal-in").value).replace(/\D/g, ""), 10), id = "kcal:" + d, had = mem.phase && mem.phase[id];
@@ -3518,10 +3606,12 @@ img { -webkit-user-drag: none; }
       loadAll(); flush();
     });
   }
+  function queueMany(ops) { ops.forEach(function (op) { outbox.push(op); applyRow(op.c, op.id, op.t === "put" ? op.d : null); }); lsSet(OUTBOX, outbox); publish(); flush(); return Promise.resolve(); }
   function queue(op) { outbox.push(op); lsSet(OUTBOX, outbox); applyRow(op.c, op.id, op.t === "put" ? op.d : null); publish(); flush(); return Promise.resolve(); }
   function makeBackend() {
     return {
       put: function (c, id, d) { return queue({ t: "put", c: c, id: id, d: d }); },
+      putMany: function (c, list) { return queueMany(list.map(function (x) { return { t: "put", c: c, id: x.id, d: x.d }; })); },
       remove: function (c, id) { return queue({ t: "del", c: c, id: id }); },
       setPhase: function (d) { return queue({ t: "put", c: "phase", id: "current", d: d }); }
     };
