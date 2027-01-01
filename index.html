@@ -910,6 +910,25 @@ img { -webkit-user-drag: none; }
 .kcr-hint { font-size: 12.5px; color: var(--muted); margin-right: auto; }
 .kcr-foot .btn-primary:disabled { opacity: 0.45; animation: none; }
 
+
+/* running week average */
+.wk-live { margin-top: 12px; padding: 12px 14px; border-radius: 16px; border: 1px dashed var(--line-strong); background: rgba(255,255,255,0.015); display: flex; flex-direction: column; gap: 4px; }
+.wk-live-h { display: flex; justify-content: space-between; gap: 10px; font-size: 12px; color: var(--muted); }
+.wk-live-m { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.wk-live-m b { font-family: var(--font-display); font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.wk-live-d { font-size: 13px; color: var(--fg); }
+.wk-live-s { font-size: 12.5px; color: var(--muted); }
+.wk-live-s em { font-style: normal; font-weight: 600; color: var(--fg); }
+.wk-live.good .wk-live-s em, .wk-live.good .wk-live-d { color: var(--accent-2); }
+.wk-live.ok .wk-live-s em { color: #E8D375; }
+.wk-live.warn .wk-live-s em { color: #EFA661; }
+.wk-live-note { font-size: 11.5px; color: var(--faint); margin-top: 2px; }
+.bw-week { margin-top: 14px; display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; font-size: 13px; color: var(--muted); }
+.bw-week b { color: var(--fg); font-weight: 600; }
+.bw-week span { color: var(--fg); }
+.bw-week span.good { color: var(--accent-2); }
+.bw-week em { font-style: normal; margin-left: auto; font-size: 12px; color: var(--faint); }
+
 /* system settings: less transparency → frosted, more contrast → clear edges */
 @media (prefers-reduced-transparency: reduce) {
   .glass, .tabbar, .menu > summary, .status, .menu-pop, .t-float, .toast, #cp-back, .cp-seg, .cp-zoom .btn-sm { background: #1E1E22; -webkit-backdrop-filter: none; backdrop-filter: none; }
@@ -1567,7 +1586,7 @@ img { -webkit-user-drag: none; }
       '<div class="ring-side">' + (pill ? "<div>" + pill + "</div>" : "") +
       '<div class="sub">' + (last.date === today ? "Heute eingetragen" : "Zuletzt am " + fmtNum(last.date) + " · heute noch offen") + "</div>" +
       (function () { var t = bwTrend(), tl = t[t.length - 1], pl = planAt(today); return tl ? '<div class="bw-trendline">Trend <b>' + kg(tl.y) + " kg</b>" + (pl != null ? '<span class="' + (((state.phase && state.phase.type) === "bulk" ? tl.y >= pl : tl.y <= pl) ? "good" : "off") + '">' + (tl.y - pl >= 0 ? kg(tl.y - pl) + " kg über" : kg(pl - tl.y) + " kg unter") + " Plan</span>" : "") + "</div>" : ""; })() +
-      side + "</div></div>" + bwChanges();
+      side + "</div></div>" + (function () { var lw = liveWeek(); return lw.n && !lw.sunday ? '<div class="bw-week">Diese Woche bisher <b>Ø ' + kg2(lw.avg) + " kg</b>" + (lw.ch != null ? '<span class="' + (lw.tone === "good" ? "good" : "") + '">' + (lw.ch > 0 ? "+" : lw.ch < 0 ? "−" : "±") + kg2(Math.abs(lw.ch)) + " zur Vorwoche</span>" : "") + "<em>" + lw.n + "× gewogen</em></div>" : ""; })() + bwChanges();
     $("bw-chart").hidden = true;
     $("bw-kg").placeholder = kg(last.kg);
     $("bw-form").querySelector("label").textContent = (s.some(function (e) { return e.date === today; }) ? "Heute korrigieren (kg)" : "Gewicht heute (kg)");
@@ -2634,6 +2653,32 @@ img { -webkit-user-drag: none; }
       (w.newTarget ? "<div>Neues Tagesziel = dein Kalorienschnitt dieser Woche " + (w.adjust > 0 ? "+" : "−") + " 150 kcal.</div>" : "") +
       "</div></details>";
   }
+  // the running week (Monday until today): average so far, compared with last finished week
+  function liveWeek() {
+    var today = todayISO(), mon = weekStart(today), wd = (parseISO(today).getDay() + 6) % 7;
+    var pts = bwDaily().filter(function (p) { return p.date >= mon && p.date <= today; });
+    var r = { mon: mon, today: today, sunday: wd === 6, n: pts.length, day: wd + 1 };
+    if (!pts.length) return r;
+    r.avg = Math.round(pts.reduce(function (a, p) { return a + p.y; }, 0) / pts.length * 100) / 100;
+    var pm = addDays(mon, -7), ps = addDays(mon, -1), prev = weekAvg(pm, ps);
+    r.prevMon = pm; r.prevSun = ps;
+    if (prev == null) return r;
+    r.prev = Math.round(prev * 100) / 100; r.ch = Math.round((r.avg - r.prev) * 100) / 100;
+    var type = (state.phase && state.phase.type) || "cut", c = r.ch;
+    if (type === "cut") { var l = -c; r.tone = l > 0.8 ? "warn" : l > 0.6 ? "ok" : l >= 0.4 ? "good" : "ok"; r.verdict = l > 0.8 ? "zu schnell" : l > 0.6 ? "etwas schnell" : l >= 0.4 ? "im Plan" : "etwas langsam"; }
+    else if (type === "bulk") { r.tone = c > 0.5 ? "warn" : c >= 0.25 ? "good" : "ok"; r.verdict = c > 0.5 ? "zu schnell" : c >= 0.25 ? "im Plan" : "etwas langsam"; }
+    else { r.tone = Math.abs(c) <= 0.25 ? "good" : "ok"; r.verdict = Math.abs(c) <= 0.25 ? "gehalten" : c > 0 ? "leicht drüber" : "leicht drunter"; }
+    return r;
+  }
+  function liveWeekBlock() {
+    var lw = liveWeek(), f = function (d) { return fmtDate(d, { day: "2-digit", month: "2-digit" }); };
+    if (lw.sunday) return ""; // on Sunday the week is finished: the weekly check below already covers it
+    if (!lw.n) return '<div class="wk-live"><div class="wk-live-h"><span>Diese Woche bisher · ' + f(lw.mon) + "–" + f(lw.today) + '</span></div><span class="wk-live-s">Noch keine Wiegung diese Woche.</span></div>';
+    return '<div class="wk-live ' + (lw.tone || "") + '"><div class="wk-live-h"><span>Diese Woche bisher · ' + f(lw.mon) + "–" + f(lw.today) + "</span><span>Tag " + lw.day + " von 7</span></div>" +
+      '<div class="wk-live-m"><b>Ø ' + kg2(lw.avg) + " kg</b>" + (lw.ch != null ? '<span class="wk-live-d">' + (lw.ch > 0 ? "+" : lw.ch < 0 ? "−" : "±") + kg2(Math.abs(lw.ch)) + " kg zur Vorwoche</span>" : "") + "</div>" +
+      '<span class="wk-live-s">aus ' + lw.n + (lw.n === 1 ? " Wiegung" : " Wiegungen") + (lw.prev != null ? " · Vorwoche Ø " + kg2(lw.prev) + " kg" : "") + (lw.verdict ? ' · Tendenz: <em>' + lw.verdict + "</em>" : "") + "</span>" +
+      '<span class="wk-live-note">Vorläufig. Die Ansage mit Kalorien-Anpassung kommt am Sonntag' + (lw.n < 3 ? ", je mehr Wiegungen, desto genauer." : ".") + "</span></div>";
+  }
   function renderEnergy() {
     var today = todayISO();
     if (!$("kcal-date").value) $("kcal-date").value = today;
@@ -2648,6 +2693,7 @@ img { -webkit-user-drag: none; }
       : '<b class="en-v na">–</b><span class="en-s">Trag in 3 Wochen mind. 10 Tage Kalorien ein (bisher ' + m.days + ")</span>") + "</div>";
     h += '<div class="en-tile"><span class="en-k">Trendgewicht</span>' + (tNow ? '<b class="en-v">' + kg(tNow.y) + ' <small>kg</small></b><span class="en-s">' + (pl != null ? (tNow.y - pl >= 0 ? kg(tNow.y - pl) + " kg über Plan" : kg(pl - tNow.y) + " kg unter Plan") : "ohne Tagesschwankungen") + "</span>" : '<b class="en-v na">–</b>') + "</div></div>";
     h += enHow(m);
+    h += liveWeekBlock();
     h += '<div class="wk-check ' + w.tone + '"><div class="wk-check-h"><span>Wochen-Check · ' + fmtDate(w.mon, { day: "2-digit", month: "2-digit" }) + "–" + fmtDate(w.sun, { day: "2-digit", month: "2-digit" }) + "</span>" + (w.avg != null ? "<span>Ø " + kg(w.avg) + " kg</span>" : "") + "</div>" +
       '<b class="wk-verdict">' + esc(w.verdict) + "</b>" + (w.rateText ? '<span class="wk-rate">' + w.rateText + "</span>" : "") +
       (w.newTarget ? '<span class="wk-rate">Neues Tagesziel: ca. <b>' + w.newTarget.toLocaleString("de-DE") + " kcal</b></span>" : "") +
